@@ -1,0 +1,17 @@
+param([string]$OutputDirectory)
+$ErrorActionPreference = 'Stop'
+$sourceRoot = $PSScriptRoot
+$outputRoot = if ($OutputDirectory) { [IO.Path]::GetFullPath($OutputDirectory) } else { Join-Path $sourceRoot 'out\Fast Transfer' }
+New-Item -ItemType Directory -Path $outputRoot -Force | Out-Null
+$compiler = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+$inputs = @(
+    'AssemblyInfo.cs', 'Program.cs', 'TransferEngine.cs', 'BandwidthController.cs',
+    'DeleteController.cs', 'PathReviewInbox.cs', 'PathEntryDialog.cs',
+    'ListedPathMaintenance.cs', 'PathReportClipboard.cs', 'DuplicateCopyFinder.cs',
+    'DuplicateCopyDialog.cs', 'FileRenameEngine.cs', 'FileRenameDialog.cs'
+) | ForEach-Object { Join-Path $sourceRoot $_ }
+& $compiler /nologo /target:winexe /platform:x64 /optimize+ /debug- /warn:4 ('/win32manifest:' + (Join-Path $sourceRoot 'app.manifest')) ('/out:' + (Join-Path $outputRoot 'Fast Transfer.exe')) /reference:System.dll /reference:System.Core.dll /reference:System.Drawing.dll /reference:System.Windows.Forms.dll /reference:System.Runtime.Serialization.dll @inputs
+if ($LASTEXITCODE -ne 0) { throw 'C# compilation failed.' }
+Copy-Item -LiteralPath (Join-Path $sourceRoot 'Fast Transfer.exe.config') -Destination $outputRoot -Force
+Copy-Item -LiteralPath (Join-Path $sourceRoot 'README.txt') -Destination $outputRoot -Force
+Get-FileHash -LiteralPath (Join-Path $outputRoot 'Fast Transfer.exe')

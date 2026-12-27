@@ -1,0 +1,10 @@
+# Only source and documentation belong in the repository.
+/*
+!/.gitignore
+!/.gitattributes
+!/*.cs
+!/*.ps1
+!/app.manifest
+!/Fast Transfer.exe.config
+!/README.md
+!/README.txt

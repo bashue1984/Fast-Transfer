@@ -1,0 +1,249 @@
+FAST TRANSFER 1.5.0
+
+Portable file copy and move utility for Windows 10/11 x64 with .NET Framework 4.8.
+Keep Fast Transfer.exe and Fast Transfer.exe.config together. No installer,
+ChatGPT/Codex subscription, credits, API key or Internet connection is required
+for local file transfers. Copy this whole folder to another computer to use it.
+You can also run the portable installer and choose a folder. Open Fast Transfer.exe
+in that folder to start the app. Close it before updating an existing copy.
+
+QUICK START
+1. Copy or cut files/folders in Windows Explorer as usual.
+2. Open Fast Transfer.exe and choose the Destination folder with Browse.
+3. Choose Paste here. Explorer Copy means copy; Explorer Cut means move.
+
+Alternatively, Add files or Add folder, choose Copy or Move, and Start transfer.
+The source list supports multiple selections. Its Copy/Cut buttons (Ctrl+C/X)
+place the selected entries on the Windows clipboard; Paste here uses those
+entries. Ctrl+V works when the source list has focus. Text boxes retain normal
+Windows text editing. Remove from list changes the list without deleting files.
+Files/folders can also be dragged into the source list or passed as EXE arguments.
+
+ENTERING PATHS AS TEXT
+Choose Enter paths, or press Ctrl+Shift+V, to open an editable text box.
+Paste or type one absolute file/folder path per line. Paths copied with Explorer's
+Copy as path can keep their surrounding double quotes. Blank lines and duplicate
+paths are ignored. Use Ctrl+A to select all, Ctrl+C to copy, Ctrl+X to cut text,
+and Ctrl+V to paste. Copy text copies the whole box. Enter inserts a new line.
+Choose Add to source list when ready; this adds entries without starting a file
+operation. Cancel discards the box. Invalid paths must be corrected before adding.
+This box starts empty and does not read chats, reports, or the clipboard itself.
+It checks path format only; availability is checked when you use the files.
+
+All controls are native Windows Forms controls with names exposed to screen
+readers. Tab and Shift+Tab move between controls. Alt+A adds files; Alt+O adds
+a folder; Alt+D focuses Destination; Alt+B browses; Alt+P pastes; Alt+S starts;
+Alt+N cancels. Live activity can be read in the read-only text box (Alt+L).
+
+You may change source/destination folders for every transfer. Drive letters are
+not fixed. D:\Dropbox is just the initial destination when it exists. Local
+folders, external drives and accessible UNC network shares are supported.
+For a backup, use Copy to another drive/independent location. Move relocates the
+files. A second folder on the same failing drive is not a separate backup.
+
+RENAME FILES
+Press F2 or choose File > Rename files. The renamer starts with the selected
+source entries. You can choose files, choose a folder, or type or paste full
+paths, one per line. Choosing files or a folder replaces the paths in this box.
+
+Choose Preview (Alt+P) to see current names, proposed names and folders.
+The default moves a final word "the" to the front and keeps the original case.
+For example, "jungle book the.mp3" becomes "the jungle book.mp3" and
+"01 - Jungle Book, The.MP3" becomes "01 - The Jungle Book.MP3".
+Use Title Case gives "The Jungle Book.mp3" for the lowercase example.
+It can change acronyms too. "Also move A and An" and "Include subfolders"
+are optional. Changes to paths or options clear the preview and any edits.
+
+A folder preview shows matching titles only. Choose individual files to rename
+any of them manually. On a preview row, press F2 or choose Edit name. Type the
+new name without the extension. Update preview checks that row if it has changed.
+Use Space to check or uncheck a row, or choose Check all changes. Choose Rename
+checked and confirm. The renamer keeps the folder, extension and file contents.
+It does not edit audio tags. Existing targets, conflicting proposals and files
+that changed after the preview are skipped. See Live activity for the reason.
+Completed changes update the main source list. Cancelling leaves completed
+renames in place. Synced folders may propagate changes to your other devices.
+
+DELETE
+Select entries in the source list and choose Delete selected, or press Delete
+while that list has focus. The tool requests the Recycle Bin through the native
+Windows Shell. Choose Delete permanently or Shift+Delete to bypass recycling.
+Both actions show the selected paths and require your confirmation, defaulting
+to No. Windows also provides its own progress, error and applicable confirmation
+dialogs. If a location cannot recycle, Windows may offer permanent deletion;
+read that warning before proceeding. Recycling does not free disk space until
+the Recycle Bin is emptied. Deleting synced files can also remove cloud copies.
+
+Deletion acts only on the items you select. Whole drives/share roots, device and
+stream paths are rejected. Shell delete supports selected paths up to 259
+characters here; longer selected paths are rejected explicitly, and Windows may
+also refuse long descendants. Cancel/skip/error results remain visible; the tool
+does not report success merely because a batch returned without an exception.
+
+FIND DUPLICATE COPIES
+Choose Find duplicate copies from the main window or File menu, choose a folder,
+and select Scan. Include subfolders checks each folder separately; copies in
+different folders are not combined. Nothing is deleted by scanning.
+
+Recognized suffixes include -conflict1, (conflict1), _conflict 2, conflict3,
+[conflict4], (1), (2), and [3], before the file extension or after the full file
+name. Stacked suffixes and compound extensions such as .tar.gz are supported.
+Arbitrary bare number/version suffixes,
+such as document-2026, are not treated as copies.
+
+Only matching name families with identical file contents are offered. Each pair
+is compared by size, SHA-256 and full byte comparison. The plain original name
+is preferred; if only numbered/conflict copies exist, one copy is kept. Files
+with different contents are kept. The list shows the copy and the file to keep;
+select a row to read both complete paths in the details box. Use Space to check
+a row, or Select all copies. All rows initially remain unchecked.
+
+Choose Recycle checked and confirm to remove the checked copies. Contents and
+file identities are checked again, and the retained copies stay open against
+writes and deletion while Windows processes the selected files. Changed or
+unavailable files stop preparation; scan again to refresh the preview. Successful
+removals disappear from the results; failures remain with live error details.
+Only files are offered, not whole folders. Links/junctions and files with extra
+NTFS data streams (including download Zone.Identifier tags) are retained, with
+the reason shown in Live activity. Reading
+cloud-only files can download them and use local disk space and bandwidth.
+The Recycle Bin and synced-file considerations above apply here too.
+
+Checks run in the background. Cancel check stops scanning or final comparisons;
+once Windows recycling starts, use the Windows dialog to cancel that operation.
+Close waits for background checks to finish stopping. Activity is live only.
+
+AUTOMATIC LIST REFRESH
+After deletion and about every five seconds while idle, the app checks only the
+paths already listed. Confirmed missing local items are removed from the source
+list and from Blocked-paths-reference.txt beside the executable, if present.
+The local read-only review report is updated too. This also handles files you
+delete in Explorer and stale child entries when their parent folder is gone.
+The check only updates lists and report text; it does not delete any listed file.
+Unavailable drives, network locations, access errors and uncertain paths through
+links/cloud folders are retained. Existing cloud placeholders remain listed.
+Paths that never existed are removed once their absence can be confirmed.
+The app does not scan chats or discover additional files. Report refresh errors
+appear in Live activity. Closing waits for the current check to stop.
+
+AUTOMATIC REPORT COPY
+Automatically copy remaining report paths is enabled when the app starts.
+It copies only the path text from Blocked-paths-reference.txt beside the program,
+on the first available check and when that list changes. It does not paste the
+text, add source entries or start any file operation. Uncheck it to stop.
+If you copy something else, automatic updates pause to preserve your clipboard.
+Choose Copy report paths or turn the checkbox off and on to resume copying.
+When no paths remain, the app clears only text it previously copied during this
+session, and only if the clipboard still contains that text. It never clears
+unrelated clipboard contents. Clipboard activity is not saved to a log.
+
+READ-ONLY PATH REVIEW
+Help > Review reported paths opens a read-only list with Copy paths and Close.
+While open, the app can notice a changed UTF-8 report at this fixed location:
+%LOCALAPPDATA%\Codex\FastTransfer\review-paths.txt
+The report is limited to 256 KB. It is displayed as text only. It is never
+interpreted as commands or added to the deletion selection. No deletion is queued
+by the review dialog. It does not monitor ChatGPT, override Codex approval review,
+or retry blocked actions. Copy paths changes the clipboard only when you click it.
+The review text box supports Ctrl+A to select everything and Ctrl+C to copy it.
+
+SPEED AND BACKGROUND TRANSFERS
+There is no transfer rate limit. Up to 8 files copy in parallel by default;
+Parallel workers can be set from 1 to 32. More workers can be slower on a single
+mechanical disk or with some cloud providers. Large copies use Windows unbuffered
+I/O. Same-volume moves use a filesystem rename where possible, avoiding recopying.
+The computer is kept awake while a transfer is active, then normal sleep resumes.
+
+The optional BITS checkbox promotes active Windows BITS uploads/downloads owned
+by your account to foreground priority while open. It does not resume paused
+jobs or take over other users' jobs. Original priorities are restored when the
+option is disabled or the app closes. A tiny crash-recovery record lives at:
+%LOCALAPPDATA%\Codex\FastTransfer\bits-priorities.txt
+If forcibly terminated, open the app with BITS enabled to recover those priorities.
+This is a recovery record, not a transfer log.
+
+BITS does not control Sync.com, Dropbox, browser downloads, or all Windows Update
+traffic. This tool cannot guarantee full upload/download bandwidth, bypass server
+limits, or make a stopped cloud client work. Cloud-only source files are read
+through their provider, which may need to download them. Parallel reads can help
+when the provider supports them; its own limits still apply. Moving within a cloud
+folder may be an immediate local rename, while cloud synchronization continues.
+A completed local copy into a cloud folder does not confirm a completed upload.
+
+Sync's documented factors include indexing, integrity checks, encryption, disk
+space and many small files. Its Windows app does not document a universal speed
+override for another application to set. Do not raise unrelated services or
+disable antivirus to chase bandwidth. Dropbox's current documented option is
+Preferences > Network > Custom bandwidth; off lets Dropbox manage performance.
+
+EXISTING FILES AND MOVES
+Skip existing is the default. Replace existing publishes a completed temporary
+copy over the target. Keep both chooses an unused numbered name. Folder trees
+merge under Skip/Replace; destination-only files are never removed. Keep both
+uses a separate root folder when its name already exists.
+
+Overlapping source/output trees and ambiguous duplicate targets are rejected.
+The tool does not bypass access permissions, unlock files, force-close apps, or
+mirror/delete destination extras. Cross-volume moves remove each source file
+only after a successful Windows copy, size check and source identity/size/time
+verification. This is not a cryptographic verification of every transferred file.
+If removal fails, the successful destination copy and source both remain.
+
+Cancel stops remaining work. Files already transferred stay where they are;
+unfinished sources are retained. Incomplete temporary files are removed when
+possible; any cleanup failure reports its exact path in Live activity. Moving
+files out of a synced source folder can also remove them from that cloud account.
+
+Symbolic links and junctions are not followed during recursive copies. They are
+reported as retained/errors. A same-volume whole-folder rename preserves its
+contents, including links, without traversing them. Native file metadata is
+copied; newly created directory ACLs/timestamps are not cloned from the source.
+Whole-folder fast renames count as one item rather than every nested file.
+
+Progress and errors are live only; no transfer transcript is saved. Copy needed
+messages from Live activity before closing. Failed/skipped items are reported.
+
+VALIDATION
+Version 1.5 passed 48 renamer checks on temporary files, including title
+matching, unchanged contents, Unicode, capitalization, manual edits, collisions,
+changes after preview and cancellation partway through a batch.
+
+Version 1.4 passed 47 duplicate checks covering matching name formats, different contents,
+same-folder grouping, retained originals, changed/missing files, cancellation,
+write/delete sharing protection, compound extensions, and alternate-stream
+retention before and after the preview. The native Shell controller also passed
+25 read-only validation/COM checks, including last-moment validator rejection.
+Actual Shell recycling and physical NVDA speech have not been tested for the
+new duplicate dialog. No user files were scanned or deleted during development.
+
+Version 1.3 passed 20 metadata decision checks, 13 report-update checks, and 22
+clipboard-state checks using an injected clipboard backend. These checks did
+not delete any listed files or change the real clipboard. Report writes exclude
+concurrent writers and try to restore the prior text on a caught write error;
+they are not a power-loss recovery system.
+
+Version 1.2 manual path entry passed 35 format checks, including quotes, Unicode,
+UNC paths, duplicates, invalid lines and ambiguous dot/space components. The
+native edit box and its accessible controls were inspected. No file operation
+was started during this check. Physical NVDA speech was not verified.
+
+Compiled with the installed Windows .NET Framework compiler. Native-control
+accessibility tree and window layout inspected. 21 isolated engine assertions
+passed for copies/hashes, Unicode, collisions, empty directories, source/output
+overlap rejection, duplicate targets, same-volume moves, locks, verified source
+deletion and cancellation before copy. BITS enumeration ran read-only with no
+active jobs. Independent source review completed. Cross-volume end-to-end,
+provider-specific cloud hydration, full Internet saturation and physical NVDA
+announcements have not been verified. The delete controller passed 20 read-only
+planning/COM checks and independent source review; actual Shell recycling,
+permanent deletion and cancellation were not exercised in testing. No real user
+files were transferred or deleted through this application during its tests.
+
+OFFICIAL REFERENCES
+https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-copyfileexw
+https://learn.microsoft.com/en-us/windows/win32/api/bits/ne-bits-bg_job_priority
+https://learn.microsoft.com/en-us/windows/win32/api/shobjidl_core/nn-shobjidl_core-ifileoperation
+https://learn.microsoft.com/en-us/windows/win32/api/shobjidl_core/nf-shobjidl_core-ifileoperation-setoperationflags
+https://help.sync.com/hc/en-us/articles/38973855303571-Troubleshooting-slow-upload-and-download-speeds
+https://help.sync.com/hc/en-us/articles/38275609668371-The-Sync-desktop-application-Windows-CloudFiles/
+https://help.dropbox.com/installs/bandwidth
