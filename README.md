@@ -48,3 +48,7 @@ $compiler = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 & $compiler /nologo /platform:x64 /out:out\FileRenameChecks.exe DuplicateCopyFinder.cs FileRenameEngine.cs FileRenameChecks.cs
 if ($LASTEXITCODE -eq 0) { & .\out\FileRenameChecks.exe }
 ```
+
+## License
+
+Fast Transfer is available under the [MIT License](LICENSE).
