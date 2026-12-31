@@ -71,13 +71,11 @@ namespace FastTransfer {
             var file = new ToolStripMenuItem("&File");
             file.DropDownItems.Add("Add files...", null, (s,e) => AddFiles());
             file.DropDownItems.Add("Add folder...", null, (s,e) => AddFolder());
-            var enterPaths = new ToolStripMenuItem("Enter paths...", null, (s,e) => EnterPaths());
+            var enterPaths = new ToolStripMenuItem("Add paths...", null, (s,e) => EnterPaths());
             enterPaths.ShortcutKeys = Keys.Control | Keys.Shift | Keys.V;
             file.DropDownItems.Add(enterPaths);
             file.DropDownItems.Add(new ToolStripMenuItem("Rename files...", null, (s,e) => OpenRenamer()) { ShortcutKeys = Keys.F2 });
             file.DropDownItems.Add(new ToolStripSeparator());
-            file.DropDownItems.Add("Delete selected to Recycle Bin...", null, (s,e) => DeleteSelected(false));
-            file.DropDownItems.Add("Permanently delete selected...", null, (s,e) => DeleteSelected(true));
             file.DropDownItems.Add("Find duplicate copies...", null, (s,e) => OpenDuplicateCleaner());
             file.DropDownItems.Add(new ToolStripSeparator());
             file.DropDownItems.Add("Exit", null, (s,e) => Close());
@@ -105,13 +103,11 @@ namespace FastTransfer {
             var sourceButtons = Flow();
             sourceButtons.Controls.Add(ActionButton("&Add files...", AddFiles));
             sourceButtons.Controls.Add(ActionButton("Add f&older...", AddFolder));
-            sourceButtons.Controls.Add(ActionButton("Enter paths...", EnterPaths));
+            sourceButtons.Controls.Add(ActionButton("Add paths...", EnterPaths));
             sourceButtons.Controls.Add(ActionButton("&Remove from list", RemoveSources));
             sourceButtons.Controls.Add(ActionButton("&Copy", () => PutClipboard(false)));
             sourceButtons.Controls.Add(ActionButton("Cu&t", () => PutClipboard(true)));
             sourceButtons.Controls.Add(ActionButton("Rename files...", OpenRenamer));
-            sourceButtons.Controls.Add(ActionButton("Delete selected...", () => DeleteSelected(false)));
-            sourceButtons.Controls.Add(ActionButton("Delete permanently...", () => DeleteSelected(true)));
             sourceButtons.Controls.Add(ActionButton("Find duplicate copies...", OpenDuplicateCleaner));
             sourceButtons.Controls.Add(ActionButton("Copy report paths", () => { if(reportClipboard!=null)reportClipboard.CopyNow(); }));
             autoCopyReport.Text="Automatically copy remaining report paths";
@@ -196,14 +192,40 @@ namespace FastTransfer {
         void AddFiles() { if(cancellation!=null || fileActionActive)return; using(var dialog = new OpenFileDialog { Title="Add files to transfer", Multiselect=true, CheckFileExists=true }) if(dialog.ShowDialog(this)==DialogResult.OK) AddSources(dialog.FileNames); }
         void AddFolder() { if(cancellation!=null || fileActionActive)return; using(var dialog = new FolderBrowserDialog { Description="Choose a source folder", ShowNewFolderButton=false }) if(dialog.ShowDialog(this)==DialogResult.OK) AddSources(new[]{dialog.SelectedPath}); }
         void EnterPaths() {
-            if(cancellation!=null || fileActionActive)return;
+            if(cancellation!=null || fileActionActive || closing || closeAfterPathRefresh)return;
             using(var dialog = new PathEntryDialog()) {
                 if(dialog.ShowDialog(this)!=DialogResult.OK)return;
-                int before=sources.Items.Count;
-                AddSources(dialog.Paths);
-                Log((sources.Items.Count-before)+" path(s) added to the source list. No file operation started.");
+                ApplyPathEntry(dialog.Paths, dialog.RequestedAction, DeletePaths);
                 sources.Focus();
             }
+        }
+        internal void ApplyPathEntry(string[] paths, PathEntryAction action, Action<string[],bool> requestDelete) {
+            if(cancellation!=null || fileActionActive || closing || closeAfterPathRefresh || paths.Length==0)return;
+            int before=sources.Items.Count;
+            if(action==PathEntryAction.Add) {
+                AddSources(paths);
+                Log((sources.Items.Count-before)+" path(s) added to the source list. No file operation started.");
+                return;
+            }
+            if(action!=PathEntryAction.Recycle && action!=PathEntryAction.DeletePermanently)
+                throw new ArgumentOutOfRangeException("action");
+
+            // Selection mirrors the user's batch. Submit that exact snapshot,
+            // never a previous selection or the entire transfer queue.
+            sources.BeginUpdate();
+            try {
+                sources.ClearSelected();
+                AddSources(paths);
+                var remaining=new HashSet<string>(paths.Select(SourceKey),StringComparer.OrdinalIgnoreCase);
+                for(int i=0;i<sources.Items.Count;i++)
+                    if(remaining.Remove(SourceKey((string)sources.Items[i])))sources.SetSelected(i,true);
+                if(remaining.Count!=0) {
+                    sources.ClearSelected();
+                    Log(status.Text="Could not add every path. Deletion stopped.");
+                    return;
+                }
+            } finally { sources.EndUpdate(); }
+            requestDelete(paths,action==PathEntryAction.DeletePermanently);
         }
         void OpenRenamer() {
             if(cancellation!=null || fileActionActive || closing || closeAfterPathRefresh)return;
@@ -247,10 +269,12 @@ namespace FastTransfer {
             finally { fileActionActive=false;RefreshListedPaths(); }
         }
         void BrowseDestination() { using(var dialog = new FolderBrowserDialog { Description="Choose the destination folder", SelectedPath=destination.Text }) if(dialog.ShowDialog(this)==DialogResult.OK) destination.Text=dialog.SelectedPath; }
+        static string SourceKey(string path) { return path.TrimEnd('\\'); }
         void AddSources(IEnumerable<string> paths) {
             sourceRevision++;
+            var seen=new HashSet<string>(sources.Items.Cast<string>().Select(SourceKey),StringComparer.OrdinalIgnoreCase);
             foreach(var value in paths) {
-                try { var full=Path.GetFullPath(value); if(!sources.Items.Cast<string>().Contains(full,StringComparer.OrdinalIgnoreCase)) sources.Items.Add(full); }
+                try { var full=Path.GetFullPath(value); if(seen.Add(SourceKey(full)))sources.Items.Add(full); }
                 catch(Exception ex) { Log("Could not add path: " + value + ". " + ex.Message); }
             }
             status.Text = sources.Items.Count + " source item(s) ready.";
@@ -332,24 +356,65 @@ namespace FastTransfer {
             if(cancellation!=null || fileActionActive)return;
             var selected=sources.SelectedItems.Cast<string>().ToArray();
             if(selected.Length==0){ShowError("Select the files or folders to delete in the source list first.");return;}
-            string names=String.Join(Environment.NewLine,selected.Take(5));
-            if(selected.Length>5)names+=Environment.NewLine+"... and "+(selected.Length-5)+" more.";
-            string question=permanent ? "Permanently delete "+selected.Length+" selected item(s)?\nThis bypasses the Recycle Bin and cannot be undone." : "Send "+selected.Length+" selected item(s) to the Recycle Bin?";
-            if(MessageBox.Show(this,question+"\n\n"+names,permanent ? "Confirm permanent deletion" : "Confirm Recycle Bin deletion",MessageBoxButtons.YesNo,permanent ? MessageBoxIcon.Warning : MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
+            DeletePaths(selected,permanent);
+        }
+        void DeletePaths(string[] selected, bool permanent) {
+            if(cancellation!=null || fileActionActive || closing || closeAfterPathRefresh || selected.Length==0)return;
             fileActionActive=true;
-            foreach(var control in editing)control.Enabled=false;start.Enabled=false;cancel.Enabled=false;
             try {
+                // Validate the whole selection before prompting. Run checks it
+                // again because the files can change during confirmation.
+                var check=new DeleteResult();
+                DeleteController.BuildPlan(selected,check);
+                if(check.Errors.Count>0) {
+                    foreach(var error in check.Errors)Log("DELETE: "+error);
+                    status.Text="Deletion stopped. Check the paths in Live activity.";
+                    ShowError("No items were deleted.\n\n"+check.Errors[0]+(check.Errors.Count>1 ? "\n\nSee Live activity for all errors." : ""));
+                    return;
+                }
+                if(!ConfirmDelete(selected,permanent)) {
+                    Log(status.Text="Deletion cancelled. The paths are still in the source list.");
+                    return;
+                }
+                foreach(var control in editing)control.Enabled=false;start.Enabled=false;cancel.Enabled=false;
                 Log((permanent ? "Permanent deletion requested for " : "Recycle Bin deletion requested for ")+selected.Length+" selected item(s).");
                 var result=DeleteController.Run(Handle,selected,permanent);
                 foreach(var error in result.Errors)Log("DELETE: "+error);
-                var summary=(result.Cancelled ? "Deletion cancelled or incomplete. " : result.Errors.Count>0 ? "Deletion finished with errors. " : "Deletion finished. ")+"Removed: "+result.Completed+" of "+result.Requested+" selected items.";
+                var summary=(result.Cancelled ? "Deletion cancelled or incomplete. " : result.Errors.Count>0 ? "Deletion finished with errors. " : "Deletion finished. ")+"Removed: "+result.Completed+" of "+result.Requested+" top-level items.";
                 Log(summary);status.Text=summary;
-                foreach(var path in result.CompletedPaths) {
-                    foreach(var item in sources.Items.Cast<string>().Where(p=>String.Equals(p.TrimEnd('\\'),path.TrimEnd('\\'),StringComparison.OrdinalIgnoreCase)).ToArray())sources.Items.Remove(item);
-                }
-                sourceRevision++;
+                RemoveCompletedSources(result.CompletedPaths);
+                if(result.Errors.Count>0)ShowError(summary+"\n\n"+result.Errors[0]+"\n\nSee Live activity for details.");
             } catch(Exception ex){Log("Deletion stopped: "+ex.Message);status.Text="Deletion stopped: "+ex.Message;}
             finally {fileActionActive=false;foreach(var control in editing)control.Enabled=true;start.Enabled=true;RefreshListedPaths();}
+        }
+        bool ConfirmDelete(string[] selected,bool permanent) {
+            string question=permanent ? "Permanently delete "+selected.Length+" selected item(s)?\nThis bypasses the Recycle Bin and cannot be undone." : "Send "+selected.Length+" selected item(s) to the Recycle Bin?";
+            question+="\nSelected folders include their contents.";
+            string title=permanent ? "Confirm permanent deletion" : "Confirm Recycle Bin deletion";
+            string names=String.Join(Environment.NewLine,selected);
+            if(selected.Length<=5 && names.Length<=750)
+                return MessageBox.Show(this,question+"\n\n"+names,title,MessageBoxButtons.YesNo,permanent ? MessageBoxIcon.Warning : MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)==DialogResult.Yes;
+            using(var review=new BatchDeleteDialog(title,question,names))
+                return review.ShowDialog(this)==DialogResult.Yes;
+        }
+        internal void RemoveCompletedSources(IEnumerable<string> completed) {
+            var removed=new HashSet<string>(completed.Select(SourceKey),StringComparer.OrdinalIgnoreCase);
+            if(removed.Count==0)return;
+            sourceRevision++;
+            sources.BeginUpdate();
+            try {
+                for(int i=sources.Items.Count-1;i>=0;i--) {
+                    string path=SourceKey((string)sources.Items[i]);
+                    // Windows reports a selected folder once, even when the
+                    // entered list also contained some of its children.
+                    while(!removed.Contains(path)) {
+                        int slash=path.LastIndexOf('\\');
+                        if(slash<0)break;
+                        path=path.Substring(0,slash);
+                    }
+                    if(removed.Contains(path))sources.Items.RemoveAt(i);
+                }
+            } finally { sources.EndUpdate(); }
         }
         async void StartTransfer() {
             if(cancellation!=null || fileActionActive) return;
@@ -401,7 +466,7 @@ namespace FastTransfer {
         }
         void ShowError(string message) { MessageBox.Show(this,message,"Fast Transfer",MessageBoxButtons.OK,MessageBoxIcon.Information); }
         void ShowHelp() {
-            MessageBox.Show(this,"1. Copy or cut files/folders in Explorer.\n2. Choose Destination folder here.\n3. Select Paste here.\n\nOr use Add files/Add folder and Start transfer. Copy and Cut also work on the selected source list (Ctrl+C / Ctrl+X); Ctrl+V pastes into the selected destination when the source list has focus.\n\nPress F2 to preview new file names. Move a trailing The to the front or edit a name manually.\n\nSelect source entries and press Delete to send them to the Recycle Bin, or Shift+Delete for permanent deletion with confirmation. Remove from list only changes the list. Windows displays native deletion/progress dialogs.\n\nSkip existing is the default. Replace and Keep both are available. Cancel stops active work; files already transferred remain.\n\nTransfers are uncapped. Parallel files is adjustable from 1 to 32; more workers do not always mean higher speed. Internet speed for cloud-only files still depends on the cloud client.\n\nThe live activity box is not saved. Read README.txt beside this program for limitations.","Fast Transfer help",MessageBoxButtons.OK,MessageBoxIcon.Information);
+            MessageBox.Show(this,"1. Copy or cut files/folders in Explorer.\n2. Choose Destination folder here.\n3. Select Paste here.\n\nOr use Add files/Add folder and Start transfer. Copy and Cut also work on the selected source list (Ctrl+C / Ctrl+X); Ctrl+V pastes into the selected destination when the source list has focus.\n\nPress F2 to preview new file names. Move a trailing The to the front or edit a name manually.\n\nPress Ctrl+Shift+V for Add paths. Paste one path per line, then choose Delete (Alt+D) or Delete permanently (Alt+P). All entered paths are added and selected for confirmation. Deleted items leave the source list. Add to source list (Alt+A) adds them for later.\n\nIn the source list, press Delete for the Recycle Bin or Shift+Delete for permanent deletion. Remove from list only changes the list.\n\nSkip existing is the default. Replace and Keep both are available. Cancel stops active work; files already transferred remain.\n\nTransfers are uncapped. Parallel files is adjustable from 1 to 32; more workers do not always mean higher speed. Internet speed for cloud-only files still depends on the cloud client.\n\nThe live activity box is not saved. Read README.txt beside this program for limitations.","Fast Transfer help",MessageBoxButtons.OK,MessageBoxIcon.Information);
         }
         void ShowBandwidthHelp() {
             MessageBox.Show(this,"This app does not add a bandwidth cap to transfers it manages. It can prioritize active Windows BITS downloads for the current user while open, restoring their previous priorities when disabled or closed. It does not resume paused jobs.\n\nBITS does not control Sync, Dropbox, web browsers or every Windows Update download. Those apps have their own bandwidth controls and server limits. See README.txt for the supported Sync/Dropbox settings.\n\nA local copy into a cloud folder is not proof that upload to the cloud has finished.","Background bandwidth",MessageBoxButtons.OK,MessageBoxIcon.Information);

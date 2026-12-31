@@ -10,6 +10,18 @@ Fast Transfer is a portable Windows utility for copying, moving, renaming and re
 
 The app runs on 64-bit Windows 10 and 11 with .NET Framework 4.8. You can move the folder to a different drive. The portable installer can also extract to a new or empty folder with `Fast-Transfer-Portable.exe --extract "D:\Apps\Fast Transfer"`.
 
+## Add paths and delete a batch
+
+Press **Ctrl+Shift+V** to open **Add paths**. Paste one full file or folder path per line with **Ctrl+V**. You can also type paths directly. Press **Enter** to start another line.
+
+| In Add paths | What happens |
+| --- | --- |
+| **Add to source list** (Alt+A) | Adds the paths for later use. |
+| **Delete** (Alt+D) | Adds and selects every entered path, then asks to send them to the Recycle Bin. |
+| **Delete permanently** (Alt+P) | Adds and selects every entered path, then asks to delete them without the Recycle Bin. |
+
+The two delete buttons include matching paths already in the list and exclude unrelated rows, even if those rows were selected. Deleting a folder includes its contents. Confirmations default to **No**. Removed items disappear from the source list. Cancelled or failed items remain available to retry.
+
 ## Rename titles
 
 Press **F2**, choose files or a folder, and select **Preview**. A folder search suggests titles with a trailing article. Select individual files if you want to edit other names.
@@ -27,7 +39,7 @@ Press **Space** to check a row or **F2** to edit its proposed name. **Rename che
 
 - Copy or cut in Explorer, pick a destination, and select **Paste here**. Choose how to handle existing names.
 - Review the contents of conflict and numbered copies before sending identical copies to the Recycle Bin.
-- Use **Ctrl+Shift+V** to enter a list of file and folder paths. **Delete** requests recycling, and **Shift+Delete** requests permanent deletion.
+- With the source list focused, **Delete** requests recycling of the selection and **Shift+Delete** requests permanent deletion.
 - The optional priority setting applies to your active Windows BITS transfers. Each cloud provider controls its own synchronization speed.
 
 Read the [user guide](README.txt) for keyboard shortcuts, clipboard and path report behavior, cloud storage details and testing limits.
@@ -37,11 +49,11 @@ Read the [user guide](README.txt) for keyboard shortcuts, clipboard and path rep
 Run these commands from the source directory in PowerShell. Both scripts use the .NET Framework compiler included with Windows.
 
 ```powershell
-.\build.ps1
+.\build.ps1 -CheckPaths
 .\build-portable.ps1 -SourceDirectory '.\out\Fast Transfer' -OutputFile '.\out\Fast-Transfer-Portable.exe'
 ```
 
-The installer embeds only the executable, its configuration and the user guide. Build the renamer checks separately to exercise temporary files in the output directory.
+The installer embeds only the executable, its configuration and the user guide. The optional **-CheckPaths** switch tests the Add paths controls and selection handling with temporary files and simulated deletion results. Build the renamer checks separately to exercise temporary files in the output directory.
 
 ```powershell
 $compiler = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'

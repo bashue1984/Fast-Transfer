@@ -1,4 +1,4 @@
-FAST TRANSFER 1.5.0
+FAST TRANSFER 1.6.0
 
 Portable file copy and move utility for Windows 10/11 x64 with .NET Framework 4.8.
 Keep Fast Transfer.exe and Fast Transfer.exe.config together. No installer,
@@ -19,16 +19,29 @@ entries. Ctrl+V works when the source list has focus. Text boxes retain normal
 Windows text editing. Remove from list changes the list without deleting files.
 Files/folders can also be dragged into the source list or passed as EXE arguments.
 
-ENTERING PATHS AS TEXT
-Choose Enter paths, or press Ctrl+Shift+V, to open an editable text box.
+ADD PATHS
+Choose Add paths, or press Ctrl+Shift+V, to open an editable text box.
 Paste or type one absolute file/folder path per line. Paths copied with Explorer's
 Copy as path can keep their surrounding double quotes. Blank lines and duplicate
 paths are ignored. Use Ctrl+A to select all, Ctrl+C to copy, Ctrl+X to cut text,
 and Ctrl+V to paste. Copy text copies the whole box. Enter inserts a new line.
-Choose Add to source list when ready; this adds entries without starting a file
-operation. Cancel discards the box. Invalid paths must be corrected before adding.
+Choose Add to source list (Alt+A) to add entries for later use.
+Choose Delete (Alt+D) to send the entered paths to the Recycle Bin, or
+Delete permanently (Alt+P) to bypass it. Either button adds the paths, selects
+all paths from the box and asks for confirmation. You can skip selecting them
+by hand. Previously listed paths are included only if you enter them again.
+Deleting a folder includes its contents. Both confirmations default to No.
+The whole batch is checked before confirmation. If a path is missing or
+unsupported, correct the list and try again. A folder and its contents count
+as one top-level item when Windows reports completion.
+Successfully deleted items leave the source list. Cancelled and failed items
+remain available to retry. Cancel in the path editor discards the box.
+Correct any invalid lines before continuing.
 This box starts empty and does not read chats, reports, or the clipboard itself.
 It checks path format only; availability is checked when you use the files.
+
+In a long deletion confirmation, use Tab to reach the full, read-only path
+list. Press Escape to cancel. You can use Ctrl+A and Ctrl+C to copy the list.
 
 All controls are native Windows Forms controls with names exposed to screen
 readers. Tab and Shift+Tab move between controls. Alt+A adds files; Alt+O adds
@@ -65,9 +78,9 @@ Completed changes update the main source list. Cancelling leaves completed
 renames in place. Synced folders may propagate changes to your other devices.
 
 DELETE
-Select entries in the source list and choose Delete selected, or press Delete
-while that list has focus. The tool requests the Recycle Bin through the native
-Windows Shell. Choose Delete permanently or Shift+Delete to bypass recycling.
+The delete buttons are in Add paths. For items already in the source list,
+select entries there and press Delete to request the Recycle Bin through the
+native Windows Shell. Press Shift+Delete to bypass recycling.
 Both actions show the selected paths and require your confirmation, defaulting
 to No. Windows also provides its own progress, error and applicable confirmation
 dialogs. If a location cannot recycle, Windows may offer permanent deletion;
@@ -204,6 +217,11 @@ Progress and errors are live only; no transfer transcript is saved. Copy needed
 messages from Live activity before closing. Failed/skipped items are reported.
 
 VALIDATION
+Version 1.6 checks cover the Add paths controls, confirmation defaults,
+multiline input, duplicate paths, unrelated selections, cancellation and
+partial completion. These checks use temporary files and simulated deletion
+results. They do not send files to the Recycle Bin or test NVDA speech.
+
 Version 1.5 passed 48 renamer checks on temporary files, including title
 matching, unchanged contents, Unicode, capitalization, manual edits, collisions,
 changes after preview and cancellation partway through a batch.

@@ -1,4 +1,4 @@
-param([string]$OutputDirectory)
+param([string]$OutputDirectory, [switch]$CheckPaths)
 $ErrorActionPreference = 'Stop'
 $sourceRoot = $PSScriptRoot
 $outputRoot = if ($OutputDirectory) { [IO.Path]::GetFullPath($OutputDirectory) } else { Join-Path $sourceRoot 'out\Fast Transfer' }
@@ -15,3 +15,12 @@ if ($LASTEXITCODE -ne 0) { throw 'C# compilation failed.' }
 Copy-Item -LiteralPath (Join-Path $sourceRoot 'Fast Transfer.exe.config') -Destination $outputRoot -Force
 Copy-Item -LiteralPath (Join-Path $sourceRoot 'README.txt') -Destination $outputRoot -Force
 Get-FileHash -LiteralPath (Join-Path $outputRoot 'Fast Transfer.exe')
+if ($CheckPaths) {
+    $checkRoot = Join-Path $sourceRoot 'out\checks'
+    New-Item -ItemType Directory -Path $checkRoot -Force | Out-Null
+    $checkExe = Join-Path $checkRoot 'PathEntryChecks.exe'
+    & $compiler /nologo /target:exe /main:FastTransfer.PathEntryChecks /platform:x64 /warn:4 ('/out:' + $checkExe) /reference:System.dll /reference:System.Core.dll /reference:System.Drawing.dll /reference:System.Windows.Forms.dll /reference:System.Runtime.Serialization.dll @inputs (Join-Path $sourceRoot 'PathEntryChecks.cs')
+    if ($LASTEXITCODE -ne 0) { throw 'Path check compilation failed.' }
+    & $checkExe
+    if ($LASTEXITCODE -ne 0) { throw 'Path checks failed.' }
+}

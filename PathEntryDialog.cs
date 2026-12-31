@@ -7,6 +7,57 @@ using System.Windows.Forms;
 
 namespace FastTransfer
 {
+    internal enum PathEntryAction { Add, Recycle, DeletePermanently }
+
+    // Long batches need a scrollable list instead of a truncated MessageBox.
+    internal sealed class BatchDeleteDialog : Form
+    {
+        internal BatchDeleteDialog(string title, string question, string names)
+        {
+            Text = title;
+            AccessibleName = title;
+            Font = SystemFonts.MessageBoxFont;
+            AutoScaleMode = AutoScaleMode.Dpi;
+            StartPosition = FormStartPosition.CenterParent;
+            Size = new Size(760, 420);
+            MinimumSize = new Size(480, 300);
+            ShowInTaskbar = false;
+            MinimizeBox = false;
+            var layout = new TableLayoutPanel {
+                Dock = DockStyle.Fill, Padding = new Padding(12), ColumnCount = 1, RowCount = 3
+            };
+            layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+            layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            layout.Controls.Add(new Label { Text = question, AutoSize = true, Dock = DockStyle.Fill }, 0, 0);
+            var pathList = new TextBox {
+                AccessibleName = "Paths selected for deletion",
+                Multiline = true, ReadOnly = true, WordWrap = false, MaxLength = 0, Text = names,
+                ScrollBars = ScrollBars.Both, Dock = DockStyle.Fill, TabIndex = 0
+            };
+            pathList.KeyDown += delegate(object sender, KeyEventArgs e) {
+                if (e.Control && e.KeyCode == Keys.A) {
+                    pathList.SelectAll();
+                    e.SuppressKeyPress = true;
+                }
+            };
+            layout.Controls.Add(pathList, 0, 1);
+            var buttons = new FlowLayoutPanel {
+                AutoSize = true, Dock = DockStyle.Fill, FlowDirection = FlowDirection.RightToLeft, TabIndex = 1
+            };
+            var no = new Button { Text = "&No", AutoSize = true, DialogResult = DialogResult.No, TabIndex = 0 };
+            var yes = new Button { Text = "&Yes", AutoSize = true, DialogResult = DialogResult.Yes, TabIndex = 1 };
+            no.AccessibleDescription = yes.AccessibleDescription = question;
+            buttons.Controls.Add(no);
+            buttons.Controls.Add(yes);
+            layout.Controls.Add(buttons, 0, 2);
+            Controls.Add(layout);
+            AcceptButton = no;
+            CancelButton = no;
+            Shown += delegate { no.Focus(); };
+        }
+    }
+
     // Manual text entry only. This dialog does not read reports or conversations,
     // inspect the clipboard automatically, or perform any file operation.
     internal sealed class PathEntryDialog : Form
@@ -15,11 +66,12 @@ namespace FastTransfer
         readonly Label status = new Label();
 
         internal string[] Paths { get; private set; }
+        internal PathEntryAction RequestedAction { get; private set; }
 
         internal PathEntryDialog()
         {
             Paths = new string[0];
-            Text = "Enter file paths";
+            Text = "Add paths";
             AccessibleName = Text;
             Font = SystemFonts.MessageBoxFont;
             AutoScaleMode = AutoScaleMode.Dpi;
@@ -39,7 +91,7 @@ namespace FastTransfer
             layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             layout.Controls.Add(new Label {
                 Text = "Paste or type one full file or folder path per line. Quotes around a path are optional. " +
-                    "Add to source list adds these entries only; it does not start a file operation.",
+                    "Choose Add to source list to keep them, or choose a delete action to select all paths in this box and ask for confirmation.",
                 AutoSize = true, Dock = DockStyle.Fill,
                 Margin = new Padding(3, 3, 3, 10)
             }, 0, 0);
@@ -52,7 +104,9 @@ namespace FastTransfer
             pathText.ScrollBars = ScrollBars.Both;
             pathText.Dock = DockStyle.Fill;
             pathText.HideSelection = false;
-            pathText.MaxLength = 262144;
+            // Keep an overflow character so a long paste cannot silently turn
+            // the last line into a shorter, valid deletion target.
+            pathText.MaxLength = 262145;
             pathText.AccessibleName = "File and folder paths, one per line";
             pathText.AccessibleDescription = "Editable path text. Ctrl+A selects all; Ctrl+C copies; Ctrl+V pastes. Enter inserts a new line.";
             pathText.TabIndex = 0;
@@ -74,29 +128,15 @@ namespace FastTransfer
                 AutoSize = true, Dock = DockStyle.Fill,
                 FlowDirection = FlowDirection.LeftToRight, TabIndex = 1
             };
-            var add = new Button {
-                Text = "&Add to source list", AccessibleName = "Add to source list",
-                AutoSize = true, TabIndex = 0
-            };
-            add.Click += delegate {
-                string[] parsed;
-                string error;
-                if (TryParsePaths(pathText.Text, out parsed, out error))
-                {
-                    Paths = parsed;
-                    DialogResult = DialogResult.OK;
-                    Close();
-                }
-                else
-                {
-                    MessageBox.Show(this, error, "Check file paths",
-                        MessageBoxButtons.OK, MessageBoxIcon.Information);
-                    pathText.Focus();
-                }
-            };
+            buttons.Controls.Add(PathButton("&Add to source list", PathEntryAction.Add, 0,
+                "Add the entered paths without starting a file operation."));
+            buttons.Controls.Add(PathButton("&Delete...", PathEntryAction.Recycle, 1,
+                "Add and select all entered paths, then confirm sending them to the Recycle Bin."));
+            buttons.Controls.Add(PathButton("Delete &permanently...", PathEntryAction.DeletePermanently, 2,
+                "Add and select all entered paths, then confirm permanent deletion without the Recycle Bin."));
             var copy = new Button {
                 Text = "&Copy text", AccessibleName = "Copy path text",
-                AutoSize = true, TabIndex = 1
+                AutoSize = true, TabIndex = 3
             };
             copy.Click += delegate {
                 if (pathText.TextLength == 0)
@@ -116,9 +156,8 @@ namespace FastTransfer
             };
             var cancel = new Button {
                 Text = "Cancel", AccessibleName = "Cancel path entry",
-                AutoSize = true, DialogResult = DialogResult.Cancel, TabIndex = 2
+                AutoSize = true, DialogResult = DialogResult.Cancel, TabIndex = 4
             };
-            buttons.Controls.Add(add);
             buttons.Controls.Add(copy);
             buttons.Controls.Add(cancel);
             layout.Controls.Add(buttons, 0, 3);
@@ -126,6 +165,30 @@ namespace FastTransfer
             CancelButton = cancel;
             // No AcceptButton: Enter in the edit box always inserts a new line.
             Shown += delegate { pathText.Focus(); };
+        }
+
+        Button PathButton(string caption, PathEntryAction action, int index, string description)
+        {
+            var button = new Button {
+                Text = caption, AccessibleName = caption.Replace("&", "").TrimEnd('.'),
+                AccessibleDescription = description, AutoSize = true, TabIndex = index
+            };
+            button.Click += delegate {
+                string[] parsed;
+                string error;
+                if (!TryParsePaths(pathText.Text, out parsed, out error))
+                {
+                    MessageBox.Show(this, error, "Check file paths",
+                        MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    pathText.Focus();
+                    return;
+                }
+                Paths = parsed;
+                RequestedAction = action;
+                DialogResult = DialogResult.OK;
+                Close();
+            };
+            return button;
         }
 
         // String validation only: no filesystem access, existence checks,
@@ -208,7 +271,7 @@ namespace FastTransfer
                     if (!(ex is ArgumentException) && !(ex is NotSupportedException) && !(ex is PathTooLongException)) throw;
                     throw new FormatException(prefix + "This path is not supported. " + ex.Message);
                 }
-                if (seen.Add(full)) result.Add(full);
+                if (seen.Add(full.TrimEnd('\\'))) result.Add(full);
             }
             if (result.Count == 0)
                 throw new FormatException("Enter at least one full file or folder path, one per line.");
