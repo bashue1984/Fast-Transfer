@@ -58,7 +58,7 @@ namespace FastTransfer
         }
     }
 
-    // Manual text entry only. This dialog does not read reports or conversations,
+    // Manual or prefilled text entry. This dialog does not read reports or conversations,
     // inspect the clipboard automatically, or perform any file operation.
     internal sealed class PathEntryDialog : Form
     {
@@ -68,10 +68,12 @@ namespace FastTransfer
         internal string[] Paths { get; private set; }
         internal PathEntryAction RequestedAction { get; private set; }
 
-        internal PathEntryDialog()
+        internal PathEntryDialog() : this(null) { }
+
+        internal PathEntryDialog(string initialText)
         {
             Paths = new string[0];
-            Text = "Add paths";
+            Text = initialText == null ? "Add paths" : "Enter paths";
             AccessibleName = Text;
             Font = SystemFonts.MessageBoxFont;
             AutoScaleMode = AutoScaleMode.Dpi;
@@ -107,6 +109,11 @@ namespace FastTransfer
             // Keep an overflow character so a long paste cannot silently turn
             // the last line into a shorter, valid deletion target.
             pathText.MaxLength = 262145;
+            if (initialText != null)
+            {
+                pathText.Text = initialText;
+                pathText.Select(0, 0);
+            }
             pathText.AccessibleName = "File and folder paths, one per line";
             pathText.AccessibleDescription = "Editable path text. Ctrl+A selects all; Ctrl+C copies; Ctrl+V pastes. Enter inserts a new line.";
             pathText.TabIndex = 0;

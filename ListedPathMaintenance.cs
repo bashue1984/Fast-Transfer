@@ -14,6 +14,7 @@ namespace FastTransfer
         internal string[] MissingSources = new string[0];
         internal int ReportEntriesRemoved;
         internal string ReferencePathsText;
+        internal string InboxPathsText;
         internal readonly List<string> Errors = new List<string>();
     }
 
@@ -64,6 +65,7 @@ namespace FastTransfer
                 {
                     result.ReportEntriesRemoved += PruneReport(reportPath, token);
                     if (reportIndex == 0) result.ReferencePathsText = ReadReferencePaths(reportPath, token);
+                    if (reportIndex == 1) result.InboxPathsText = ReadReferencePaths(reportPath, token);
                 }
                 catch (OperationCanceledException) { throw; }
                 catch (Exception ex) { result.Errors.Add(reportPath + ": " + ex.Message); }

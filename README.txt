@@ -1,4 +1,4 @@
-FAST TRANSFER 1.6.0
+FAST TRANSFER 1.7.0
 
 Portable file copy and move utility for Windows 10/11 x64 with .NET Framework 4.8.
 Keep Fast Transfer.exe and Fast Transfer.exe.config together. No installer,
@@ -17,7 +17,9 @@ The source list supports multiple selections. Its Copy/Cut buttons (Ctrl+C/X)
 place the selected entries on the Windows clipboard; Paste here uses those
 entries. Ctrl+V works when the source list has focus. Text boxes retain normal
 Windows text editing. Remove from list changes the list without deleting files.
-Files/folders can also be dragged into the source list or passed as EXE arguments.
+Drop files on the source list or pass paths when starting the EXE to open
+Enter paths with those files and folders already filled in. Choose Add to source
+list to use the files for a transfer. Add files and Add folder still add directly.
 
 ADD PATHS
 Choose Add paths, or press Ctrl+Shift+V, to open an editable text box.
@@ -37,7 +39,7 @@ as one top-level item when Windows reports completion.
 Successfully deleted items leave the source list. Cancelled and failed items
 remain available to retry. Cancel in the path editor discards the box.
 Correct any invalid lines before continuing.
-This box starts empty and does not read chats, reports, or the clipboard itself.
+Ctrl+Shift+V starts with a blank box. Incoming lists fill the same editor directly.
 It checks path format only; availability is checked when you use the files.
 
 In a long deletion confirmation, use Tab to reach the full, read-only path
@@ -130,9 +132,9 @@ AUTOMATIC LIST REFRESH
 After deletion and about every five seconds while idle, the app checks only the
 paths already listed. Confirmed missing local items are removed from the source
 list and from Blocked-paths-reference.txt beside the executable, if present.
-The local read-only review report is updated too. This also handles files you
+The local inbox is updated too. This also handles files you
 delete in Explorer and stale child entries when their parent folder is gone.
-The check only updates lists and report text; it does not delete any listed file.
+The check updates lists and report text. It never deletes a listed file.
 Unavailable drives, network locations, access errors and uncertain paths through
 links/cloud folders are retained. Existing cloud placeholders remain listed.
 Paths that never existed are removed once their absence can be confirmed.
@@ -142,23 +144,34 @@ appear in Live activity. Closing waits for the current check to stop.
 AUTOMATIC REPORT COPY
 Automatically copy remaining report paths is enabled when the app starts.
 It copies only the path text from Blocked-paths-reference.txt beside the program,
-on the first available check and when that list changes. It does not paste the
-text, add source entries or start any file operation. Uncheck it to stop.
+on the first available check and when that list changes. Uncheck it to stop
+automatic copying. Enter paths still works with copying off.
 If you copy something else, automatic updates pause to preserve your clipboard.
 Choose Copy report paths or turn the checkbox off and on to resume copying.
 When no paths remain, the app clears only text it previously copied during this
 session, and only if the clipboard still contains that text. It never clears
 unrelated clipboard contents. Clipboard activity is not saved to a log.
 
-READ-ONLY PATH REVIEW
-Help > Review reported paths opens a read-only list with Copy paths and Close.
-While open, the app can notice a changed UTF-8 report at this fixed location:
-%LOCALAPPDATA%\Codex\FastTransfer\review-paths.txt
-The report is limited to 256 KB. It is displayed as text only. It is never
-interpreted as commands or added to the deletion selection. No deletion is queued
-by the review dialog. It does not monitor ChatGPT, override Codex approval review,
-or retry blocked actions. Copy paths changes the clipboard only when you click it.
-The review text box supports Ctrl+A to select everything and Ctrl+C to copy it.
+INCOMING PATHS
+Enter paths opens with the available path lines when Fast Transfer starts or
+when a report gains paths. The two optional UTF-8 reports are limited to 256 KB
+each. Their locations are
+    Blocked-paths-reference.txt beside the executable
+    %LOCALAPPDATA%\Codex\FastTransfer\review-paths.txt
+
+The box is editable. Read the paths, make changes if you want, and choose an
+action. Escape closes it without adding, transferring or deleting anything.
+Both deletion actions still require confirmation. Enter inserts a line break.
+There is no separate review window. The editor does not read the clipboard.
+It ignores headings and empty reports. Reports that change together share a
+box with duplicate lines removed. Large lists open in separate batches.
+Unchanged reports and ordinary removals do not reopen the editor.
+To see remaining paths again, choose Help > Open reported paths.
+
+If another application has focus, Fast Transfer waits until you return to it.
+A list that arrives while you edit waits for the next idle check. Your draft
+is never overwritten. Fast Transfer checks only the two named reports. It
+does not read chats or retry blocked actions.
 
 SPEED AND BACKGROUND TRANSFERS
 There is no transfer rate limit. Up to 8 files copy in parallel by default;
@@ -217,6 +230,10 @@ Progress and errors are live only; no transfer transcript is saved. Copy needed
 messages from Live activity before closing. Failed/skipped items are reported.
 
 VALIDATION
+Version 1.7 checks cover both incoming lists, duplicates, empty reports,
+temporary outages, removals, repeated additions, large batches, drag and
+launch input, and editing without submitting. No test requires your files.
+
 Version 1.6 checks cover the Add paths controls, confirmation defaults,
 multiline input, duplicate paths, unrelated selections, cancellation and
 partial completion. These checks use temporary files and simulated deletion

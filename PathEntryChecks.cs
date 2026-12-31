@@ -49,6 +49,8 @@ namespace FastTransfer
         static void Main()
         {
             Application.EnableVisualStyles();
+            IncomingPathChecks.Run();
+            Console.WriteLine("Incoming report, batch and prefill checks passed.");
             string root = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "paths-" + Guid.NewGuid().ToString("N"));
             string keep = Path.Combine(root, "keep.txt");
             string first = Path.Combine(root, "one.txt");

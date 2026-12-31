@@ -10,6 +10,12 @@ Fast Transfer is a portable Windows utility for copying, moving, renaming and re
 
 The app runs on 64-bit Windows 10 and 11 with .NET Framework 4.8. You can move the folder to a different drive. The portable installer can also extract to a new or empty folder with `Fast-Transfer-Portable.exe --extract "D:\Apps\Fast Transfer"`.
 
+## Incoming lists in version 1.7
+
+Fast Transfer opens **Enter paths** with the paths already filled in when you drop files on the source list, launch the program with file paths or receive a new list. You can edit the text before choosing an action. **Escape** cancels. **Enter** inserts a new line. Each delete action still asks for confirmation.
+
+It checks the optional files `Blocked-paths-reference.txt` beside the program and `%LOCALAPPDATA%\Codex\FastTransfer\review-paths.txt`. Reports must be UTF-8, up to 256 KB each. Empty reports and removals alone do not open a dialog. If you are in another application, the editor waits until you return. Choose **Help → Open reported paths** to reopen the current list. This works even when automatic clipboard copying is off.
+
 ## Add paths and delete a batch
 
 Press **Ctrl+Shift+V** to open **Add paths**. Paste one full file or folder path per line with **Ctrl+V**. You can also type paths directly. Press **Enter** to start another line.

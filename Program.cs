@@ -52,7 +52,8 @@ namespace FastTransfer {
         CancellationTokenSource cancellation;
         Stopwatch elapsed;
         BandwidthController bandwidth;
-        PathReviewInbox pathReview;
+        readonly IncomingPaths incoming = new IncomingPaths();
+        bool pathEntryOpen, incomingScheduled, readyForPaths;
         PathReportClipboard reportClipboard;
         string lastReportPathText;
         bool closeAfterCancel, closing, testMode, fileActionActive;
@@ -82,7 +83,11 @@ namespace FastTransfer {
             var help = new ToolStripMenuItem("&Help");
             help.DropDownItems.Add("How to use Fast Transfer", null, (s,e) => ShowHelp());
             help.DropDownItems.Add("Sync speed and bandwidth help", null, (s,e) => ShowBandwidthHelp());
-            help.DropDownItems.Add("Review reported paths", null, (s,e) => { if(pathReview!=null)pathReview.ShowCurrent(); });
+            help.DropDownItems.Add("Open reported paths...", null, (s,e) => {
+                if(incoming.Current()==null) { Log("No reported paths are available."); return; }
+                incoming.Reopen();
+                ScheduleIncoming();
+            });
             menu.Items.Add(file); menu.Items.Add(help); MainMenuStrip = menu;
 
             var layout = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(12), ColumnCount = 1, RowCount = 12 };
@@ -97,7 +102,7 @@ namespace FastTransfer {
             sources.HorizontalScrollbar = true; sources.AccessibleName = "Source files and folders";
             sources.AllowDrop = true;
             sources.DragEnter += (s,e) => { if(cancellation == null && e.Data.GetDataPresent(DataFormats.FileDrop)) e.Effect = DragDropEffects.Copy; };
-            sources.DragDrop += (s,e) => { if(cancellation == null) AddSources((string[])e.Data.GetData(DataFormats.FileDrop)); };
+            sources.DragDrop += (s,e) => { if(cancellation == null) QueuePaths((string[])e.Data.GetData(DataFormats.FileDrop)); };
             sources.KeyDown += SourceKeys;
             layout.Controls.Add(sources,0,1); editing.Add(sources);
             var sourceButtons = Flow();
@@ -169,13 +174,14 @@ namespace FastTransfer {
             pathRefreshTimer.Interval = 5000;
             pathRefreshTimer.Tick += (s,e) => RefreshListedPaths();
             FormClosing += OnClosing;
+            Activated += (s,e) => ScheduleIncoming();
             Shown += (s,e) => {
                 Log("Ready. Local transfers use Windows native file-copy operations with no rate limit.");
                 Log("Copy/Cut in Explorer, choose a destination here, then Paste here. Or add sources and Start transfer.");
-                AddSources(args.Where(a => !a.StartsWith("--")));
+                readyForPaths = true;
+                QueuePaths(args.Where(a => !a.StartsWith("--")).ToArray());
                 bandwidth = new BandwidthController(LogFromWorker);
                 if (background.Checked) bandwidth.Start();
-                pathReview = new PathReviewInbox(this);
                 reportClipboard = new PathReportClipboard(Log);
                 sources.Focus();
                 pathRefreshTimer.Start();
@@ -191,12 +197,46 @@ namespace FastTransfer {
         }
         void AddFiles() { if(cancellation!=null || fileActionActive)return; using(var dialog = new OpenFileDialog { Title="Add files to transfer", Multiselect=true, CheckFileExists=true }) if(dialog.ShowDialog(this)==DialogResult.OK) AddSources(dialog.FileNames); }
         void AddFolder() { if(cancellation!=null || fileActionActive)return; using(var dialog = new FolderBrowserDialog { Description="Choose a source folder", ShowNewFolderButton=false }) if(dialog.ShowDialog(this)==DialogResult.OK) AddSources(new[]{dialog.SelectedPath}); }
-        void EnterPaths() {
-            if(cancellation!=null || fileActionActive || closing || closeAfterPathRefresh)return;
-            using(var dialog = new PathEntryDialog()) {
-                if(dialog.ShowDialog(this)!=DialogResult.OK)return;
-                ApplyPathEntry(dialog.Paths, dialog.RequestedAction, DeletePaths);
-                sources.Focus();
+        void QueuePaths(string[] paths) {
+            if(paths==null || paths.Length==0)return;
+            var full = new List<string>();
+            foreach(var path in paths) {
+                if(String.IsNullOrWhiteSpace(path))continue;
+                try { full.Add(Path.GetFullPath(path)); }
+                catch(Exception ex) { Log("Could not open path: "+ex.Message); return; }
+            }
+            incoming.OpenFiles(full.ToArray());
+            ScheduleIncoming();
+        }
+        bool CanEnterPaths() {
+            return !pathEntryOpen && !closing && !closeAfterPathRefresh && !IsDisposed && Enabled
+                && cancellation==null && !fileActionActive;
+        }
+        // Opening a modal form from a background timer would steal focus. Leave
+        // the batch pending until this window is active and the user is free.
+        void ScheduleIncoming() {
+            if(!readyForPaths || incomingScheduled || !IsHandleCreated || !CanEnterPaths())return;
+            incomingScheduled=true;
+            BeginInvoke(new Action(delegate {
+                incomingScheduled=false;
+                if(!CanEnterPaths() || !ContainsFocus || WindowState==FormWindowState.Minimized)return;
+                var text=incoming.Take();
+                if(text!=null)EnterPaths(text);
+            }));
+        }
+        void EnterPaths() { EnterPaths(null); }
+        void EnterPaths(string initialText) {
+            if(!CanEnterPaths())return;
+            pathEntryOpen=true;
+            try {
+                using(var dialog = new PathEntryDialog(initialText)) {
+                    if(dialog.ShowDialog(this)!=DialogResult.OK)return;
+                    ApplyPathEntry(dialog.Paths, dialog.RequestedAction, DeletePaths);
+                    sources.Focus();
+                }
+            } finally {
+                pathEntryOpen=false;
+                ScheduleIncoming();
             }
         }
         internal void ApplyPathEntry(string[] paths, PathEntryAction action, Action<string[],bool> requestDelete) {
@@ -307,6 +347,8 @@ namespace FastTransfer {
                         }
                     }
                     if(result.ReportEntriesRemoved>0)Log("Removed "+result.ReportEntriesRemoved+" missing path entries from the saved reports.");
+                    incoming.Observe(result.ReferencePathsText,result.InboxPathsText);
+                    ScheduleIncoming();
                     lastReportPathText=result.ReferencePathsText;
                     if(reportClipboard!=null)reportClipboard.Observe(lastReportPathText,autoCopyReport.Checked);
                     foreach(var error in result.Errors)if(pathRefreshErrors.Add(error))Log("Path list refresh: "+error);
@@ -466,7 +508,7 @@ namespace FastTransfer {
         }
         void ShowError(string message) { MessageBox.Show(this,message,"Fast Transfer",MessageBoxButtons.OK,MessageBoxIcon.Information); }
         void ShowHelp() {
-            MessageBox.Show(this,"1. Copy or cut files/folders in Explorer.\n2. Choose Destination folder here.\n3. Select Paste here.\n\nOr use Add files/Add folder and Start transfer. Copy and Cut also work on the selected source list (Ctrl+C / Ctrl+X); Ctrl+V pastes into the selected destination when the source list has focus.\n\nPress F2 to preview new file names. Move a trailing The to the front or edit a name manually.\n\nPress Ctrl+Shift+V for Add paths. Paste one path per line, then choose Delete (Alt+D) or Delete permanently (Alt+P). All entered paths are added and selected for confirmation. Deleted items leave the source list. Add to source list (Alt+A) adds them for later.\n\nIn the source list, press Delete for the Recycle Bin or Shift+Delete for permanent deletion. Remove from list only changes the list.\n\nSkip existing is the default. Replace and Keep both are available. Cancel stops active work; files already transferred remain.\n\nTransfers are uncapped. Parallel files is adjustable from 1 to 32; more workers do not always mean higher speed. Internet speed for cloud-only files still depends on the cloud client.\n\nThe live activity box is not saved. Read README.txt beside this program for limitations.","Fast Transfer help",MessageBoxButtons.OK,MessageBoxIcon.Information);
+            MessageBox.Show(this,"1. Copy or cut files/folders in Explorer.\n2. Choose Destination folder here.\n3. Select Paste here.\n\nOr use Add files/Add folder and Start transfer. Copy and Cut also work on the selected source list (Ctrl+C / Ctrl+X); Ctrl+V pastes into the selected destination when the source list has focus.\n\nPress F2 to preview new file names. Move a trailing The to the front or edit a name manually.\n\nIncoming lists open in Enter paths for editing. Use Help > Open reported paths to reopen the latest list. Press Ctrl+Shift+V for a blank Add paths box. Paste one path per line, then choose Delete (Alt+D) or Delete permanently (Alt+P). All entered paths are added and selected for confirmation. Deleted items leave the source list. Add to source list (Alt+A) adds them for later.\n\nIn the source list, press Delete for the Recycle Bin or Shift+Delete for permanent deletion. Remove from list only changes the list.\n\nSkip existing is the default. Replace and Keep both are available. Cancel stops active work; files already transferred remain.\n\nTransfers are uncapped. Parallel files is adjustable from 1 to 32; more workers do not always mean higher speed. Internet speed for cloud-only files still depends on the cloud client.\n\nThe live activity box is not saved. Read README.txt beside this program for limitations.","Fast Transfer help",MessageBoxButtons.OK,MessageBoxIcon.Information);
         }
         void ShowBandwidthHelp() {
             MessageBox.Show(this,"This app does not add a bandwidth cap to transfers it manages. It can prioritize active Windows BITS downloads for the current user while open, restoring their previous priorities when disabled or closed. It does not resume paused jobs.\n\nBITS does not control Sync, Dropbox, web browsers or every Windows Update download. Those apps have their own bandwidth controls and server limits. See README.txt for the supported Sync/Dropbox settings.\n\nA local copy into a cloud folder is not proof that upload to the cloud has finished.","Background bandwidth",MessageBoxButtons.OK,MessageBoxIcon.Information);
@@ -485,7 +527,6 @@ namespace FastTransfer {
                 return;
             }
             closing=true;updateTimer.Stop();pathRefreshTimer.Stop();pathRefreshTimer.Dispose();
-            if(pathReview!=null)pathReview.Dispose();
             if(reportClipboard!=null)reportClipboard.Dispose();
             if(bandwidth!=null)bandwidth.Dispose();
         }
