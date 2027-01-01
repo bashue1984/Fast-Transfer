@@ -29,6 +29,9 @@ namespace FastTransfer
         const uint AllowUndo = 0x40;
         const uint RecycleOnDelete = 0x00080000;
         const uint AddUndoRecord = 0x20000000;
+        // sherrors.h: COPYENGINE_S_DONT_PROCESS_CHILDREN. Windows can return
+        // this for files as well as folders after a permanent deletion.
+        const int DontProcessChildren = 0x00270008;
 
         // Native confirmation/progress/error UI remains enabled. The caller
         // supplies its own explicit default-No confirmation for permanent mode.
@@ -53,7 +56,7 @@ namespace FastTransfer
             IFileOperation operation = null;
             var items = new List<IShellItem>();
             var sinks = new List<DeleteProgressSink>();
-            bool performed = false;
+            bool performed = false, cleanBatch = false;
             try
             {
                 operation = (IFileOperation)Activator.CreateInstance(Type.GetTypeFromCLSID(
@@ -82,6 +85,7 @@ namespace FastTransfer
                 int operationResult = operation.PerformOperations();
                 bool aborted;
                 int abortedResult = operation.GetAnyOperationsAborted(out aborted);
+                cleanBatch = operationResult == 0 && abortedResult == 0 && !aborted;
                 if (abortedResult >= 0) result.Cancelled = aborted;
                 else result.Errors.Add("Windows could not report whether deletion was cancelled: " + Describe(abortedResult));
                 if (operationResult < 0)
@@ -102,33 +106,49 @@ namespace FastTransfer
                 GC.KeepAlive(sinks);
             }
 
-            if (performed)
+            if (performed) Reconcile(result, plan, sinks, cleanBatch);
+            return result;
+        }
+
+        // BuildPlan saw each target before the operation. Some Shell providers
+        // omit a per-item callback or can no longer name the item after deletion.
+        // Collect all errors first so the order of the callbacks cannot turn a
+        // partially failed or cancelled batch into a clean one.
+        internal static void Reconcile(DeleteResult result, List<DeleteTarget> plan,
+            List<DeleteProgressSink> sinks, bool cleanBatch)
+        {
+            foreach (var sink in sinks)
             {
-                for (int i = 0; i < plan.Count; i++)
+                result.Cancelled |= sink.Cancelled;
+                result.Errors.AddRange(sink.Errors);
+            }
+            cleanBatch &= !result.Cancelled && result.Errors.Count == 0;
+            for (int i = 0; i < plan.Count; i++)
+            {
+                string path = plan[i].Path;
+                var sink = sinks[i];
+                uint attributes = GetFileAttributes(path);
+                int error = attributes == InvalidAttributes ? Marshal.GetLastWin32Error() : 0;
+                bool missing = attributes == InvalidAttributes && (error == 2 || error == 3);
+                // Never infer removal from a batch status or File.Exists alone.
+                // The local check verifies the drive and ordinary parents and
+                // checks absence again. It rejects unavailable or cloud paths.
+                if (missing && !sink.Cancelled && !sink.Skipped && sink.Errors.Count == 0 &&
+                    (sink.TopLevelSucceeded || (cleanBatch &&
+                     ListedPathMaintenance.GetPathState(path, CancellationToken.None) == ListedPathMaintenance.PathState.Missing)))
                 {
-                    var sink = sinks[i];
-                    result.Cancelled |= sink.Cancelled;
-                    result.Errors.AddRange(sink.Errors);
-                    uint attributes = GetFileAttributes(plan[i].Path);
-                    int error = attributes == InvalidAttributes ? Marshal.GetLastWin32Error() : 0;
-                    // Neither a successful batch HRESULT nor File.Exists(false)
-                    // proves an item was removed. Require its matching successful
-                    // callback AND a definite file/path-not-found result afterward.
-                    if (sink.TopLevelSucceeded && attributes == InvalidAttributes && (error == 2 || error == 3))
-                    {
-                        result.Completed++;
-                        result.CompletedPaths.Add(plan[i].Path);
-                    }
-                    else if (!result.Cancelled && sink.Errors.Count == 0)
-                    {
-                        string reason = attributes != InvalidAttributes ? "The item remains at its original path."
-                            : error != 2 && error != 3 ? "Its final state could not be checked: " + new Win32Exception(error).Message
-                            : "Windows did not confirm this item's completion.";
-                        result.Errors.Add(plan[i].Path + ": " + reason);
-                    }
+                    result.Completed++;
+                    result.CompletedPaths.Add(path);
+                }
+                else if (!result.Cancelled && sink.Errors.Count == 0)
+                {
+                    string reason = sink.Skipped ? "Windows did not complete this item."
+                        : attributes != InvalidAttributes ? "The item remains at its original path."
+                        : !missing ? "Its final state could not be checked: " + new Win32Exception(error).Message
+                        : "Windows did not confirm this item's completion.";
+                    result.Errors.Add(path + ": " + reason);
                 }
             }
-            return result;
         }
 
         internal sealed class DeleteTarget
@@ -248,19 +268,20 @@ namespace FastTransfer
         {
             readonly string expectedPath;
             readonly Func<string, bool> validatePath;
-            internal bool TopLevelSucceeded, Cancelled;
+            internal bool TopLevelSucceeded, Cancelled, Skipped;
             internal readonly List<string> Errors = new List<string>();
             internal DeleteProgressSink(string path, Func<string, bool> validator = null) { expectedPath = path; validatePath = validator; }
             public int PostDeleteItem(uint flags, IShellItem item, int hr, IShellItem newlyCreated)
             {
-                try
-                {
-                    string path = DisplayPath(item);
-                    if (IsCancellation(hr)) Cancelled = true;
-                    else if (hr < 0) Errors.Add((path ?? expectedPath) + ": " + Describe(hr));
-                    if (hr == 0 && String.Equals(path, expectedPath, StringComparison.OrdinalIgnoreCase)) TopLevelSucceeded = true;
-                }
-                catch (Exception ex) { Errors.Add(expectedPath + ": Windows completion information could not be read: " + ex.Message); }
+                string path = null;
+                try { path = DisplayPath(item); }
+                catch (COMException) { } // The deleted Shell item may already be unavailable.
+                if (IsCancellation(hr)) Cancelled = true;
+                else if (hr < 0) Errors.Add((path ?? expectedPath) + ": " + Describe(hr));
+                // Neither status suffices without checking the original path.
+                // Other positive statuses include user skips and pending work.
+                else if (hr != 0 && hr != DontProcessChildren) Skipped = true;
+                else if (String.Equals(path, expectedPath, StringComparison.OrdinalIgnoreCase)) TopLevelSucceeded = true;
                 return 0;
             }
             static string DisplayPath(IShellItem item)
@@ -273,7 +294,13 @@ namespace FastTransfer
                 finally { if (text != IntPtr.Zero) Marshal.FreeCoTaskMem(text); }
             }
             public int StartOperations() { return 0; }
-            public int FinishOperations(int hr) { if (IsCancellation(hr)) Cancelled = true; return 0; }
+            public int FinishOperations(int hr)
+            {
+                if (IsCancellation(hr)) Cancelled = true;
+                else if (hr < 0) Errors.Add(expectedPath + ": " + Describe(hr));
+                else if (hr != 0 && hr != DontProcessChildren) Skipped = true;
+                return 0;
+            }
             public int PreRenameItem(uint f, IShellItem i, string n) { return 0; }
             public int PostRenameItem(uint f, IShellItem i, string n, int h, IShellItem c) { return 0; }
             public int PreMoveItem(uint f, IShellItem i, IShellItem d, string n) { return 0; }

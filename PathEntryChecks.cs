@@ -49,6 +49,7 @@ namespace FastTransfer
         static void Main()
         {
             Application.EnableVisualStyles();
+            DeleteCompletionChecks.Run();
             IncomingPathChecks.Run();
             Console.WriteLine("Incoming report, batch and prefill checks passed.");
             string root = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "paths-" + Guid.NewGuid().ToString("N"));

@@ -421,13 +421,22 @@ namespace FastTransfer {
                 foreach(var control in editing)control.Enabled=false;start.Enabled=false;cancel.Enabled=false;
                 Log((permanent ? "Permanent deletion requested for " : "Recycle Bin deletion requested for ")+selected.Length+" selected item(s).");
                 var result=DeleteController.Run(Handle,selected,permanent);
-                foreach(var error in result.Errors)Log("DELETE: "+error);
-                var summary=(result.Cancelled ? "Deletion cancelled or incomplete. " : result.Errors.Count>0 ? "Deletion finished with errors. " : "Deletion finished. ")+"Removed: "+result.Completed+" of "+result.Requested+" top-level items.";
-                Log(summary);status.Text=summary;
-                RemoveCompletedSources(result.CompletedPaths);
-                if(result.Errors.Count>0)ShowError(summary+"\n\n"+result.Errors[0]+"\n\nSee Live activity for details.");
+                string warning=ApplyDeleteResult(result);
+                if(warning!=null)ShowError(warning);
             } catch(Exception ex){Log("Deletion stopped: "+ex.Message);status.Text="Deletion stopped: "+ex.Message;}
             finally {fileActionActive=false;foreach(var control in editing)control.Enabled=true;start.Enabled=true;RefreshListedPaths();}
+        }
+        // A completed batch returns directly to the source list. Keep the
+        // count in Live activity without asking for another acknowledgement.
+        internal string ApplyDeleteResult(DeleteResult result) {
+            foreach(var error in result.Errors)Log("DELETE: "+error);
+            string summary=(result.Cancelled ? "Deletion cancelled or incomplete. " :
+                result.Errors.Count>0 ? "Deletion finished with errors. " : "Deletion finished. ")+
+                result.Completed+" of "+result.Requested+" top-level items removed.";
+            Log(summary);
+            status.Text=summary;
+            RemoveCompletedSources(result.CompletedPaths);
+            return result.Errors.Count==0 ? null : summary+"\n\n"+result.Errors[0]+"\n\nSee Live activity for details.";
         }
         bool ConfirmDelete(string[] selected,bool permanent) {
             string question=permanent ? "Permanently delete "+selected.Length+" selected item(s)?\nThis bypasses the Recycle Bin and cannot be undone." : "Send "+selected.Length+" selected item(s) to the Recycle Bin?";

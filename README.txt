@@ -1,4 +1,4 @@
-FAST TRANSFER 1.7.0
+FAST TRANSFER 1.7.1
 
 Portable file copy and move utility for Windows 10/11 x64 with .NET Framework 4.8.
 Keep Fast Transfer.exe and Fast Transfer.exe.config together. No installer,
@@ -36,7 +36,8 @@ Deleting a folder includes its contents. Both confirmations default to No.
 The whole batch is checked before confirmation. If a path is missing or
 unsupported, correct the list and try again. A folder and its contents count
 as one top-level item when Windows reports completion.
-Successfully deleted items leave the source list. Cancelled and failed items
+After success, you return to the source list without an extra OK prompt.
+Live activity records the count. Cancelled and failed items
 remain available to retry. Cancel in the path editor discards the box.
 Correct any invalid lines before continuing.
 Ctrl+Shift+V starts with a blank box. Incoming lists fill the same editor directly.
@@ -92,8 +93,14 @@ the Recycle Bin is emptied. Deleting synced files can also remove cloud copies.
 Deletion acts only on the items you select. Whole drives/share roots, device and
 stream paths are rejected. Shell delete supports selected paths up to 259
 characters here; longer selected paths are rejected explicitly, and Windows may
-also refuse long descendants. Cancel/skip/error results remain visible; the tool
-does not report success merely because a batch returned without an exception.
+also refuse long descendants. Version 1.7.1 recognizes the Windows completion
+code that could make a successful permanent deletion appear to remove zero
+items. It still checks the original paths before counting removals.
+If Windows finishes a batch without an error
+but omits an individual confirmation, Fast Transfer checks that the item was
+present before deletion and is now missing from an accessible local drive.
+A skipped item, an inaccessible location or a cancelled batch cannot trigger
+this fallback. The count refers to removal from the original location.
 
 FIND DUPLICATE COPIES
 Choose Find duplicate copies from the main window or File menu, choose a folder,
@@ -230,6 +237,11 @@ Progress and errors are live only; no transfer transcript is saved. Copy needed
 messages from Live activity before closing. Failed/skipped items are reported.
 
 VALIDATION
+Version 1.7.1 checks cover a batch of 19 temporary files and folders,
+missing confirmations, skips, cancellation, errors and the quiet return to
+the source list. They simulate disappearance by moving the fixtures.
+A separate Windows Shell test also removed 19 disposable items and verified
+that Fast Transfer counted all 19 without errors. No user files were used.
 Version 1.7 checks cover both incoming lists, duplicates, empty reports,
 temporary outages, removals, repeated additions, large batches, drag and
 launch input, and editing without submitting. No test requires your files.
@@ -269,10 +281,9 @@ overlap rejection, duplicate targets, same-volume moves, locks, verified source
 deletion and cancellation before copy. BITS enumeration ran read-only with no
 active jobs. Independent source review completed. Cross-volume end-to-end,
 provider-specific cloud hydration, full Internet saturation and physical NVDA
-announcements have not been verified. The delete controller passed 20 read-only
-planning/COM checks and independent source review; actual Shell recycling,
-permanent deletion and cancellation were not exercised in testing. No real user
-files were transferred or deleted through this application during its tests.
+announcements have not been verified. The delete controller passed 25 read-only
+planning and COM checks. Live Recycle Bin and cancellation flows remain untested.
+No personal files were transferred or deleted during these tests.
 
 OFFICIAL REFERENCES
 https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-copyfileexw
