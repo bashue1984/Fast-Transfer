@@ -400,7 +400,7 @@ namespace FastTransfer {
             if(selected.Length==0){ShowError("Select the files or folders to delete in the source list first.");return;}
             DeletePaths(selected,permanent);
         }
-        void DeletePaths(string[] selected, bool permanent) {
+        async void DeletePaths(string[] selected, bool permanent) {
             if(cancellation!=null || fileActionActive || closing || closeAfterPathRefresh || selected.Length==0)return;
             fileActionActive=true;
             try {
@@ -420,11 +420,20 @@ namespace FastTransfer {
                 }
                 foreach(var control in editing)control.Enabled=false;start.Enabled=false;cancel.Enabled=false;
                 Log((permanent ? "Permanent deletion requested for " : "Recycle Bin deletion requested for ")+selected.Length+" selected item(s).");
-                var result=DeleteController.Run(Handle,selected,permanent);
+                var result=await DeleteController.RunAsync(Handle,selected,permanent,
+                    shellFinished: () => status.Text="Windows finished. Checking the original paths.",
+                    progress: new Progress<string>(message => Log(status.Text=message)));
                 string warning=ApplyDeleteResult(result);
                 if(warning!=null)ShowError(warning);
             } catch(Exception ex){Log("Deletion stopped: "+ex.Message);status.Text="Deletion stopped: "+ex.Message;}
-            finally {fileActionActive=false;foreach(var control in editing)control.Enabled=true;start.Enabled=true;RefreshListedPaths();}
+            finally {
+                fileActionActive=false;
+                foreach(var control in editing)control.Enabled=true;
+                start.Enabled=true;
+                if(ContainsFocus) sources.Focus();
+                RefreshListedPaths();
+                ScheduleIncoming();
+            }
         }
         // A completed batch returns directly to the source list. Keep the
         // count in Live activity without asking for another acknowledgement.

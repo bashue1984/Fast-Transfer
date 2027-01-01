@@ -45,12 +45,45 @@ namespace FastTransfer
             List<DeleteController.DeleteProgressSink> sinks, bool cleanBatch, params string[] expected)
         {
             var result = new DeleteResult { Requested = plan.Count };
-            DeleteController.Reconcile(result, plan, sinks, cleanBatch);
+            long now = 0;
+            DeleteController.Reconcile(result, plan, sinks, cleanBatch, null, () => now, ms => now += ms);
             Check(result.Requested == plan.Count && result.Completed == expected.Length, name + " count");
             Check(result.CompletedPaths.Count == expected.Length &&
                 new HashSet<string>(result.CompletedPaths, StringComparer.OrdinalIgnoreCase).SetEquals(expected),
                 name + " exact completed paths");
             return result;
+        }
+
+        // Tick a monotonic test clock without blocking the build. Only the
+        // fixture simulates Windows making the original names disappear.
+        static void CheckDeadlines(List<DeleteController.DeleteTarget> plan, string holding)
+        {
+            var batch = plan.Where(t => File.Exists(t.Path)).Take(3).ToList();
+            string first = batch[0].Path, second = batch[1].Path, third = batch[2].Path;
+            var sinks = Sinks(batch);
+            sinks[0].PostDeleteItem(0, null, 0x00270010, null);
+            sinks[1].FinishOperations(0x00270003);
+            ReportExactSuccess(sinks[2], third);
+            var result = new DeleteResult { Requested = 3 };
+            long now = 60000; // Prior time in the Shell does not count.
+            Action<int> wait = ms => {
+                if (ms <= 0 || ms > 250 || result.Errors.Count != 0 || now >= 119800)
+                    throw new InvalidOperationException("Unexpected wait or early error.");
+                now += ms;
+                if (now == 79800) File.Move(first, Path.Combine(holding, Path.GetFileName(first)));
+                if (now == 99800) File.Move(second, Path.Combine(holding, Path.GetFileName(second)));
+            };
+            DeleteController.Reconcile(result, batch, sinks, true, null, () => now, wait);
+            Check(now == 119800 && result.Completed == 2 && result.CompletedPaths.SequenceEqual(new[] { first, second }),
+                "Independent deadlines and a final probe at exactly 20 seconds");
+            Check(result.Errors.Count == 1 && result.Errors[0].Contains(third) &&
+                  result.Errors[0].Contains("20 seconds") && File.Exists(third),
+                "Timeout reports the remaining item without retrying deletion");
+            var gone = new DeleteResult { Requested = 2 };
+            DeleteController.Reconcile(gone, batch.GetRange(0,2), sinks.GetRange(0,2), true, null,
+                () => now, ms => { throw new InvalidOperationException("No delay for confirmed removal"); });
+            Check(gone.Completed == 2 && gone.Errors.Count == 0, "No minimum delay");
+            foreach (var path in new[] { first, second }) File.Move(Path.Combine(holding, Path.GetFileName(path)), path);
         }
 
         internal static void Run()
@@ -64,28 +97,39 @@ namespace FastTransfer
             {
                 Directory.CreateDirectory(source);
                 Directory.CreateDirectory(holding);
-                for (int i = 0; i < 19; i++)
+                // Six files, an empty directory and fourteen populated directories.
+                for (int i = 0; i < 21; i++)
                 {
-                    string path = Path.Combine(source, i % 2 == 0 ? i + ".txt" : "folder " + i);
+                    string path = Path.Combine(source, i < 6 ? i + ".txt" : "folder " + i);
                     paths.Add(path);
-                    if (i % 2 == 0) File.WriteAllText(path, "fixture");
+                    if (i < 6) File.WriteAllText(path, "fixture");
                     else
                     {
                         Directory.CreateDirectory(path);
-                        File.WriteAllText(Path.Combine(path, "child.txt"), "fixture");
+                        if (i > 6) File.WriteAllText(Path.Combine(path, "child.txt"), "fixture");
                     }
                 }
                 var initial = new DeleteResult();
                 var plan = DeleteController.BuildPlan(paths.ToArray(), initial);
-                Check(initial.Errors.Count == 0 && initial.Requested == 19 && plan.Count == 19,
-                    "All 19 files and folders existed before the simulated operation");
+                Check(initial.Errors.Count == 0 && initial.Requested == 21 && plan.Count == 21,
+                    "All 21 files and folders existed before the simulated operation");
+                CheckDeadlines(plan, holding);
                 var single = plan.GetRange(0, 1);
                 var exact = Sinks(single);
                 ReportExactSuccess(exact[0], single[0].Path);
                 var native = Sinks(plan);
                 for (int i = 0; i < native.Count; i++)
-                    ReportExactSuccess(native[i], plan[i].Path, 0x00270008);
-                Check(Verify("Shell status with originals present", plan, native, true).Errors.Count == 19,
+                {
+                    if (File.Exists(Path.Combine(plan[i].Path, "child.txt")))
+                    {
+                        native[i].PostDeleteItem(0, null, 0x00270003, null);
+                        native[i].PostDeleteItem(0, null, 0x00270008, null);
+                    }
+                    else ReportExactSuccess(native[i], plan[i].Path, 0x00270008);
+                }
+                Check(native.Count(s => s.TopLevelSucceeded) == 7 && !native.Any(s => s.Skipped),
+                    "Populated folders with recursive callbacks are not skipped");
+                Check(Verify("Shell status with originals present", plan, native, true).Errors.Count == 21,
                     "A Shell status cannot prove removal by itself");
                 Check(Verify("Still present despite callback", single, exact, true).Errors.Count > 0,
                     "Existing item reported");
@@ -99,22 +143,22 @@ namespace FastTransfer
                     else File.Move(path, destination);
                 }
                 Check(Verify("Windows permanent delete status", plan, native, true, paths.ToArray()).Errors.Count == 0,
-                    "All 19 disappearances agree with the Windows callbacks");
+                    "All 21 disappearances agree with the Windows callbacks");
                 var clean = Sinks(plan);
                 for (int i = 0; i < clean.Count; i += 2) clean[i].PostDeleteItem(0, null, 0, null);
                 var all = Verify("No callback or no display path", plan, clean, true, paths.ToArray());
-                Check(all.Errors.Count == 0 && !all.Cancelled, "No false warnings for 19 missing items");
+                Check(all.Errors.Count == 0 && !all.Cancelled, "No false warnings for 21 missing items");
                 using (var form = new TransferForm(new [] { "--ui-test" }))
                 {
                     form.ApplyPathEntry(paths.ToArray(), PathEntryAction.Add, null);
                     var list = (ListBox)typeof(TransferForm).GetField("sources", BindingFlags.NonPublic |
                         BindingFlags.Instance).GetValue(form);
-                    Check(list.Items.Count == 19, "Loaded all test paths");
+                    Check(list.Items.Count == 21, "Loaded all test paths");
                     Check(form.ApplyDeleteResult(all) == null && list.Items.Count == 0,
                         "Return to the empty source list without a completion prompt");
                     var activity = (TextBox)typeof(TransferForm).GetField("activity", BindingFlags.NonPublic |
                         BindingFlags.Instance).GetValue(form);
-                    Check(activity.Text.Contains("19 of 19 top-level items removed.") &&
+                    Check(activity.Text.Contains("21 of 21 top-level items removed.") &&
                         !activity.Text.Contains("finished with errors"), "Accurate activity count");
                     form.ApplyPathEntry(new[] { holding }, PathEntryAction.Add, null);
                     var realError = new DeleteResult { Requested = 1 };
@@ -131,7 +175,11 @@ namespace FastTransfer
                 Check(skipped.Errors.Count > 0 || skipped.Cancelled, "Skip cannot be presented as success");
                 var pending = Sinks(single);
                 pending[0].PostDeleteItem(0, null, 0x00270010, null); // COPYENGINE_S_PENDING_DELETE
-                Verify("Asynchronous operation still pending", single, pending, true);
+                Verify("Pending then confirmed missing", single, pending, true, single[0].Path);
+                Verify("Pending without clean batch", single, pending, false);
+                var unresolved = Sinks(single);
+                unresolved[0].PostDeleteItem(0, null, 0x00270003, null);
+                Verify("Directory status without clean batch", single, unresolved, false);
                 Verify("Unsuccessful batch without callbacks", single, Sinks(single), false);
 
                 var partial = plan.GetRange(0, 3);

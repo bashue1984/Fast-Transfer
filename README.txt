@@ -1,4 +1,4 @@
-FAST TRANSFER 1.7.1
+FAST TRANSFER 1.7.2
 
 Portable file copy and move utility for Windows 10/11 x64 with .NET Framework 4.8.
 Keep Fast Transfer.exe and Fast Transfer.exe.config together. No installer,
@@ -93,9 +93,16 @@ the Recycle Bin is emptied. Deleting synced files can also remove cloud copies.
 Deletion acts only on the items you select. Whole drives/share roots, device and
 stream paths are rejected. Shell delete supports selected paths up to 259
 characters here; longer selected paths are rejected explicitly, and Windows may
-also refuse long descendants. Version 1.7.1 recognizes the Windows completion
-code that could make a successful permanent deletion appear to remove zero
-items. It still checks the original paths before counting removals.
+also refuse long descendants. Version 1.7.2 fixes an undercount when Windows
+processes a folder and its contents separately.
+
+After Windows finishes the whole operation, Fast Transfer checks the original
+paths in turn. Confirmed removals count immediately. Each unresolved item gets
+a fresh 20 seconds. The time Windows spent deleting the files does not count.
+You can read progress in Live activity while the checks run. Fast Transfer
+never repeats the deletion. A timeout identifies the remaining or unverifiable
+path. Windows can still report genuine errors or ask for input during deletion.
+
 If Windows finishes a batch without an error
 but omits an individual confirmation, Fast Transfer checks that the item was
 present before deletion and is now missing from an accessible local drive.
@@ -237,7 +244,10 @@ Progress and errors are live only; no transfer transcript is saved. Copy needed
 messages from Live activity before closing. Failed/skipped items are reported.
 
 VALIDATION
-Version 1.7.1 checks cover a batch of 19 temporary files and folders,
+Version 1.7.2 checks cover 21 items, including 14 populated directories.
+They also cover an immediate result, a delayed result, a fresh deadline
+for the next item and a timeout that leaves the remaining file untouched.
+Version 1.7.1 checks covered a batch of 19 temporary files and folders,
 missing confirmations, skips, cancellation, errors and the quiet return to
 the source list. They simulate disappearance by moving the fixtures.
 A separate Windows Shell test also removed 19 disposable items and verified

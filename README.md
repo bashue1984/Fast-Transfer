@@ -10,9 +10,11 @@ Fast Transfer is a portable Windows utility for copying, moving, renaming and re
 
 The app runs on 64-bit Windows 10 and 11 with .NET Framework 4.8. You can move the folder to a different drive. The portable installer can also extract to a new or empty folder with `Fast-Transfer-Portable.exe --extract "D:\Apps\Fast Transfer"`.
 
-## Deletion results in version 1.7.1
+## Deletion results in version 1.7.2
 
-After a successful deletion, Add paths returns to the source list without another prompt. **Live activity** shows how many items were removed. Earlier versions could report zero when Windows returned a different completion code for a successful permanent deletion. Fast Transfer now recognizes that code and verifies that each item is gone from its original path. Skips, cancellations and errors remain visible.
+Fast Transfer now counts populated folders correctly when Windows processes their contents separately. After Windows finishes the batch, Fast Transfer checks each original path in turn. A confirmed removal counts immediately. Each unresolved item gets its own 20 seconds for the change to appear. These checks run in the background and never repeat a deletion.
+
+**Live activity** shows which item is waiting and the final count. A successful deletion returns to the source list without another prompt. Skips, cancellations and errors remain visible.
 
 ## Incoming lists
 

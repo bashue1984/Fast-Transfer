@@ -208,10 +208,14 @@ namespace FastTransfer
                 shellDeleting = true;
                 UpdateButtons();
                 status.Text = "Windows is recycling the checked copies. Use the Windows dialog to cancel.";
-                var outcome = DeleteController.Run(Handle, lease.Paths, false, path => {
+                var outcome = await DeleteController.RunAsync(Handle, lease.Paths, false, path => {
                     if (!lease.ValidatePath(path)) throw new System.IO.IOException(lease.LastValidationError ?? "The checked duplicate is no longer valid.");
                     return true;
-                });
+                }, () => {
+                    lease.Dispose();
+                    lease = null;
+                    status.Text = "Windows finished. Checking the original paths.";
+                }, new Progress<string>(message => Log(status.Text = message)));
                 var completed = new System.Collections.Generic.HashSet<string>(outcome.CompletedPaths, StringComparer.OrdinalIgnoreCase);
                 foreach (ListViewItem row in results.Items.Cast<ListViewItem>().ToArray())
                     if (completed.Contains(((DuplicateCopyEntry)row.Tag).Path)) results.Items.Remove(row);

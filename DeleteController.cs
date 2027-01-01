@@ -1,9 +1,11 @@
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
+using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Threading;
+using System.Threading.Tasks;
 
 namespace FastTransfer
 {
@@ -32,6 +34,19 @@ namespace FastTransfer
         // sherrors.h: COPYENGINE_S_DONT_PROCESS_CHILDREN. Windows can return
         // this for files as well as folders after a permanent deletion.
         const int DontProcessChildren = 0x00270008;
+        const int VerificationTimeoutMs = 20000;
+        const int PollIntervalMs = 200;
+
+        // sherrors.h: while walking a populated directory, the Shell can send
+        // NOT_HANDLED for the directory and then process its children. These
+        // codes alone establish neither a user skip nor a completed deletion.
+        static bool NeedsVerification(int hr)
+        {
+            return hr == 0x00270003 || // COPYENGINE_S_NOT_HANDLED
+                   hr == 0x0027000A || // COPYENGINE_S_ALREADY_DONE
+                   hr == 0x0027000B || // COPYENGINE_S_PENDING
+                   hr == 0x00270010;   // COPYENGINE_S_PENDING_DELETE
+        }
 
         // Native confirmation/progress/error UI remains enabled. The caller
         // supplies its own explicit default-No confirmation for permanent mode.
@@ -39,18 +54,19 @@ namespace FastTransfer
         // https://learn.microsoft.com/windows/win32/api/shobjidl_core/nn-shobjidl_core-ifileoperation
         public static DeleteResult Run(IntPtr owner, string[] paths, bool permanent)
         {
-            return Run(owner, paths, permanent, null);
+            return RunAsync(owner, paths, permanent).GetAwaiter().GetResult();
         }
 
-        internal static DeleteResult Run(IntPtr owner, string[] paths, bool permanent, Func<string, bool> validatePath)
+        internal static Task<DeleteResult> RunAsync(IntPtr owner, string[] paths, bool permanent,
+            Func<string, bool> validatePath = null, Action shellFinished = null, IProgress<string> progress = null)
         {
             var result = new DeleteResult();
             var plan = BuildPlan(paths, result);
-            if (result.Errors.Count != 0 || plan.Count == 0) return result;
+            if (result.Errors.Count != 0 || plan.Count == 0) return Task.FromResult(result);
             if (Thread.CurrentThread.GetApartmentState() != ApartmentState.STA)
             {
                 result.Errors.Add("Delete must run on the application's Windows STA UI thread.");
-                return result;
+                return Task.FromResult(result);
             }
 
             IFileOperation operation = null;
@@ -106,8 +122,14 @@ namespace FastTransfer
                 GC.KeepAlive(sinks);
             }
 
-            if (performed) Reconcile(result, plan, sinks, cleanBatch);
-            return result;
+            if (!performed) return Task.FromResult(result);
+            // Only now has the Shell returned, including all native dialogs.
+            // Release duplicate-check handles on the caller's thread first.
+            if (shellFinished != null) shellFinished();
+            return Task.Run(() => {
+                Reconcile(result, plan, sinks, cleanBatch, progress);
+                return result;
+            });
         }
 
         // BuildPlan saw each target before the operation. Some Shell providers
@@ -115,8 +137,12 @@ namespace FastTransfer
         // Collect all errors first so the order of the callbacks cannot turn a
         // partially failed or cancelled batch into a clean one.
         internal static void Reconcile(DeleteResult result, List<DeleteTarget> plan,
-            List<DeleteProgressSink> sinks, bool cleanBatch)
+            List<DeleteProgressSink> sinks, bool cleanBatch, IProgress<string> progress = null,
+            Func<long> milliseconds = null, Action<int> pause = null)
         {
+            var clock = Stopwatch.StartNew();
+            if (milliseconds == null) milliseconds = () => clock.ElapsedMilliseconds;
+            if (pause == null) pause = Thread.Sleep;
             foreach (var sink in sinks)
             {
                 result.Cancelled |= sink.Cancelled;
@@ -127,26 +153,46 @@ namespace FastTransfer
             {
                 string path = plan[i].Path;
                 var sink = sinks[i];
-                uint attributes = GetFileAttributes(path);
-                int error = attributes == InvalidAttributes ? Marshal.GetLastWin32Error() : 0;
-                bool missing = attributes == InvalidAttributes && (error == 2 || error == 3);
-                // Never infer removal from a batch status or File.Exists alone.
-                // The local check verifies the drive and ordinary parents and
-                // checks absence again. It rejects unavailable or cloud paths.
-                if (missing && !sink.Cancelled && !sink.Skipped && sink.Errors.Count == 0 &&
-                    (sink.TopLevelSucceeded || (cleanBatch &&
-                     ListedPathMaintenance.GetPathState(path, CancellationToken.None) == ListedPathMaintenance.PathState.Missing)))
+                if (sink.Cancelled || sink.Errors.Count != 0) continue;
+                if (sink.Skipped || (!cleanBatch && !sink.TopLevelSucceeded))
                 {
-                    result.Completed++;
-                    result.CompletedPaths.Add(path);
+                    if (!result.Cancelled) result.Errors.Add(path + (sink.Skipped
+                        ? ": Windows did not complete this item (0x" + sink.SkipStatus.ToString("X8") + ")."
+                        : ": Windows did not confirm this item's completion."));
+                    continue;
                 }
-                else if (!result.Cancelled && sink.Errors.Count == 0)
+
+                // Each top-level target gets its own budget. Poll metadata
+                // only, never queue another delete or follow a replacement.
+                long started = milliseconds();
+                bool waiting = false;
+                while (true)
                 {
-                    string reason = sink.Skipped ? "Windows did not complete this item."
-                        : attributes != InvalidAttributes ? "The item remains at its original path."
-                        : !missing ? "Its final state could not be checked: " + new Win32Exception(error).Message
-                        : "Windows did not confirm this item's completion.";
-                    result.Errors.Add(path + ": " + reason);
+                    uint attributes = GetFileAttributes(path);
+                    int error = attributes == InvalidAttributes ? Marshal.GetLastWin32Error() : 0;
+                    bool missing = attributes == InvalidAttributes && (error == 2 || error == 3);
+                    if (missing && (sink.TopLevelSucceeded || (cleanBatch &&
+                        ListedPathMaintenance.GetPathState(path, CancellationToken.None) == ListedPathMaintenance.PathState.Missing)))
+                    {
+                        result.Completed++;
+                        result.CompletedPaths.Add(path);
+                        break;
+                    }
+                    long left = VerificationTimeoutMs - (milliseconds() - started);
+                    if (result.Cancelled) break;
+                    if (left <= 0)
+                    {
+                        string reason = attributes != InvalidAttributes ? "The item still exists after 20 seconds."
+                            : !missing ? "Windows could not verify removal after 20 seconds. " + new Win32Exception(error).Message
+                            : "The location could not be verified as accessible after 20 seconds.";
+                        result.Errors.Add(path + ": " + reason);
+                        break;
+                    }
+                    if (!waiting && progress != null)
+                        progress.Report("Checking removal of item " + (i + 1) + " of " + plan.Count +
+                            " (up to 20 seconds): " + path);
+                    waiting = true;
+                    pause((int)Math.Min(PollIntervalMs, left));
                 }
             }
         }
@@ -269,6 +315,7 @@ namespace FastTransfer
             readonly string expectedPath;
             readonly Func<string, bool> validatePath;
             internal bool TopLevelSucceeded, Cancelled, Skipped;
+            internal int SkipStatus;
             internal readonly List<string> Errors = new List<string>();
             internal DeleteProgressSink(string path, Func<string, bool> validator = null) { expectedPath = path; validatePath = validator; }
             public int PostDeleteItem(uint flags, IShellItem item, int hr, IShellItem newlyCreated)
@@ -278,9 +325,8 @@ namespace FastTransfer
                 catch (COMException) { } // The deleted Shell item may already be unavailable.
                 if (IsCancellation(hr)) Cancelled = true;
                 else if (hr < 0) Errors.Add((path ?? expectedPath) + ": " + Describe(hr));
-                // Neither status suffices without checking the original path.
-                // Other positive statuses include user skips and pending work.
-                else if (hr != 0 && hr != DontProcessChildren) Skipped = true;
+                else if (NeedsVerification(hr)) return 0;
+                else if (hr != 0 && hr != DontProcessChildren) { Skipped = true; SkipStatus = hr; }
                 else if (String.Equals(path, expectedPath, StringComparison.OrdinalIgnoreCase)) TopLevelSucceeded = true;
                 return 0;
             }
@@ -298,7 +344,7 @@ namespace FastTransfer
             {
                 if (IsCancellation(hr)) Cancelled = true;
                 else if (hr < 0) Errors.Add(expectedPath + ": " + Describe(hr));
-                else if (hr != 0 && hr != DontProcessChildren) Skipped = true;
+                else if (hr != 0 && hr != DontProcessChildren && !NeedsVerification(hr)) { Skipped = true; SkipStatus = hr; }
                 return 0;
             }
             public int PreRenameItem(uint f, IShellItem i, string n) { return 0; }
